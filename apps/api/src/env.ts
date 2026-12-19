@@ -20,7 +20,18 @@ export const envSchema = z.object({
   DATABASE_URL_APP: z.string().min(1).optional(),
   REDIS_URL: z.string().default("redis://localhost:6379"),
 
-  JWT_SECRET: z.string().min(32, "JWT_SECRET must be ≥32 chars (fail-closed)"),
+  /**
+   * Signs dashboard sessions. The `.env.example` placeholder is public and
+   * longer than 32 chars, so it needs its own check: anyone could forge an
+   * admin session on an install that kept it.
+   */
+  JWT_SECRET: z
+    .string()
+    .min(32, "JWT_SECRET must be ≥32 chars (fail-closed)")
+    .refine(
+      (v) => !/^[\s"']*change-me/i.test(v),
+      "JWT_SECRET must be replaced from .env.example placeholder",
+    ),
   JWT_EXPIRY: z.string().default("7d"),
 
   S3_ENDPOINT: z.string().url().default("http://localhost:9000"),

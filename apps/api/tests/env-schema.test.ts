@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
 
 import { envSchema } from "../src/env.js";
@@ -67,5 +69,60 @@ describe("envSchema bootstrap fields", () => {
       FURAN_BOOTSTRAP_ADMIN_PASSWORD: "short77",
     });
     expect(result.success).toBe(false);
+  });
+});
+
+describe("envSchema JWT_SECRET", () => {
+  // The value `.env.example` ships. It is public and longer than 32 chars, so
+  // the length check alone let an install sign sessions with a known key.
+  const exampleLine = readFileSync(
+    new URL("../../../.env.example", import.meta.url),
+    "utf8",
+  )
+    .split("\n")
+    .find((line) => line.startsWith("JWT_SECRET="));
+  const exampleSecret = (exampleLine ?? "")
+    .slice("JWT_SECRET=".length)
+    .replace(/^"|"$/g, "");
+
+  it("refuses the value shipped in .env.example", () => {
+    expect(exampleSecret.length).toBeGreaterThanOrEqual(32);
+    const result = envSchema.safeParse({
+      ...VALID_BASE,
+      JWT_SECRET: exampleSecret,
+    });
+    expect(result.success).toBe(false);
+    if (!result.success) {
+      expect(JSON.stringify(result.error.issues)).toMatch(
+        /JWT_SECRET must be replaced from \.env\.example placeholder/,
+      );
+    }
+  });
+
+  // `docker run --env-file` passes the quotes through; a hand edit can leave a
+  // space in front.
+  it.each([
+    `"${exampleSecret}"`,
+    ` ${exampleSecret}`,
+    exampleSecret.toUpperCase(),
+  ])("refuses the same value as %j", (JWT_SECRET) => {
+    const result = envSchema.safeParse({ ...VALID_BASE, JWT_SECRET });
+    expect(result.success).toBe(false);
+  });
+
+  it("refuses a secret shorter than 32 chars", () => {
+    const result = envSchema.safeParse({
+      ...VALID_BASE,
+      JWT_SECRET: "x".repeat(31),
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts a 64-char hex secret", () => {
+    const result = envSchema.safeParse({
+      ...VALID_BASE,
+      JWT_SECRET: "ab".repeat(32),
+    });
+    expect(result.success).toBe(true);
   });
 });
