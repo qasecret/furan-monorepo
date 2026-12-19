@@ -62,11 +62,12 @@ A project Owner who is not an admin can change the project's settings.
 **Settings** in the account menu opens your default project, or your only one,
 whichever project is on screen. It isn't there if you are not an Owner of that
 project, or if you have several projects and no default. That goes for admins
-too.
+too. Admins see every project, so for them "only one" means the only project in
+the install.
 
 For any other project, open `/projects/<project id>/settings`. The project ID
-is in the address bar on every page of the project, for example when you follow
-a link to one of its batches. See
+is in the address bar when you open one of the project's batches, but not on
+the **Batches** list. See
 [Find the project ID](../getting-started/create-project.md#find-the-project-id).
 Admins also see it in the address after opening the project under **Admin →
 Projects**.
@@ -82,9 +83,12 @@ make them:
 A project Owner who is not an admin also can't add an admin or a global Owner
 to the project, change their project role or remove them.
 
-People with Write can merge baselines, but no menu leads them there. The page
-is `/projects/<project id>/variations`. Owners also find it in the project's
-**Settings → Variations**.
+## Merge baselines
+
+Press ⌘K / Ctrl+K and choose **Variations**. It opens your default project, or
+your only one. For any other project, open
+`/projects/<project id>/variations`. Owners also find it in the project's
+**Settings → Variations**. With Read you can open the page, but not merge.
 
 ## Give someone access to a project
 
@@ -113,22 +117,11 @@ can lag behind:
 - Screenshots can keep loading for up to 30 seconds. Ones their browser already
   loaded can stay in its cache for 5 minutes.
 
-### Before you make a guest an editor
+### When someone becomes a guest
 
-A guest can have a higher project role stored than the Read they get. It takes
-effect as soon as they become an editor. This applies to:
-
-- guests added to a project in v1.1.35 or older, who have Write stored
-- editors who were made guests, who keep the roles they had
-
-**The dashboard shows Read for a guest even when a higher role is stored**, so
-you can't check this by looking. Do one of these instead:
-
-- **Before you promote them:** in **Admin → Members**, click **Projects** in
-  their row, then **Save**, without changing anything. This stores Read on all
-  their projects.
-- **Right after you promote them:** open the same dialog. It now shows the
-  stored roles. Set the ones you want and click **Save**.
+Making someone a guest sets them to Read on all their projects. If you make
+them an editor again, they still have Read: click **Projects** in their row and
+choose their roles.
 
 ## API tokens
 

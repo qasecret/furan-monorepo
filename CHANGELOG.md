@@ -49,8 +49,9 @@ editors can no longer change project settings.
 
 **After you upgrade**
 
-Everyone who was added to a project, guests aside, has Write there, so
-reviewing and CI uploads keep working.
+Everyone who was added to a project has Write there, so reviewing and CI
+uploads keep working. Guests have Read. If you make a guest an editor, they
+still have Read until you choose another role for them.
 
 - **Editors need the project Owner role to change project settings or auto
   rules; admins still can.** Give it under **Admin → Projects**: open the
@@ -58,21 +59,28 @@ reviewing and CI uploads keep working.
 - **Until Auto Rules appear in project settings, project Owners who are not
   admins have no page for them.** The same goes for the project's members. An
   admin makes those changes for them.
-- **For each guest who keeps access,** open **Admin → Members**, click
-  **Projects** in their row, then **Save**:
-  - With two or more projects, first pick a **Default project**. Without one
-    they only see "No project assigned".
-  - Saving also stores Read for them. Until then they have Write stored, which
-    takes effect if you make them an editor. The dashboard shows Read either
-    way. See
-    [Before you make a guest an editor](docs/administration/roles-and-permissions.md#before-you-make-a-guest-an-editor).
+- **Give each guest with two or more projects a Default project:** open
+  **Admin → Members**, click **Projects** in their row, pick one, then
+  **Save**. Without one they only see "No project assigned".
 - People with Write can still merge baselines, but no longer reach it through
-  project Settings. The page is `/projects/<project id>/variations`.
+  project Settings. Press ⌘K / Ctrl+K and choose **Variations**.
+
+**If you go back to v1.1.35**
+
+Migration 0048 can stay in the database: v1.1.35 runs with it. But v1.1.35
+ignores project roles:
+
+- **Everyone who was added to a project, guests aside, can review, upload and
+  change its settings again, including people you set to Read.** Remove those
+  people from the project before you go back: **Admin → Projects**, open the
+  project, then **Remove**.
+- Guests can't open any project again.
 
 ### Security
 
 - The API refuses to start while `JWT_SECRET` is the public example value from
-  `.env.example`. Anyone could forge an admin session on such an install.
+  `.env.example`. On such an install, anyone who knew an admin's user ID could
+  forge a session as that admin.
 - An upload from SDK 1.0.x whose build is missing or belongs to another
   project now gets `400 invalid_build`. Before, it could add a run to another
   project's build.

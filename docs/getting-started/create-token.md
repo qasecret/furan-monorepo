@@ -55,6 +55,8 @@ your first upload, **Last used** updates.
   recover it.
 - **Uploads fail with 401:** the token was copied incompletely or was
   deleted. Create a new one.
+- **SDK & CI can't be chosen:** your role on the project is Read, so a token
+  for it can only read. Ask an admin for Write.
 - **`403 insufficient_project_role`:** your role on the project is Read, so
   your tokens can't upload there. Ask an admin for Write, or use a token from
   an account that has it.
