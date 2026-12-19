@@ -212,6 +212,7 @@ export function MembersTable({
                         <AssignProjectsDialog
                           userId={u.id}
                           userEmail={u.email}
+                          globalRole={u.role}
                           defaultProjectId={u.defaultProjectId ?? null}
                           allProjects={allProjects}
                         />

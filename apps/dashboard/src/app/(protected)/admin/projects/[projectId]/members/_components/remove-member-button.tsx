@@ -2,6 +2,7 @@
 
 import { toast } from "sonner";
 
+import { memberErrorMessage } from "@/components/access/access-errors";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,7 +31,7 @@ export function RemoveMemberButton({ projectId, userId, email }: Props) {
       toast.success("Member removed");
     },
     onError: (e: { message: string }) => {
-      toast.error(e.message || "Failed to remove member");
+      toast.error(memberErrorMessage(e, "Failed to remove member"));
     },
   });
 

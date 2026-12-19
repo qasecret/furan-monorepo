@@ -1,10 +1,11 @@
 "use client";
 
-import type { ProjectRole } from "@furan/shared-types";
+import type { ProjectRole, UserRole } from "@furan/shared-types";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
+import { ProjectRoleSelect } from "@/components/access/project-role-select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -34,6 +35,8 @@ interface ProjectItem {
 interface AssignProjectsDialogProps {
   userId: string;
   userEmail: string;
+  /** Their global role: a guest can only ever hold Read. */
+  globalRole: UserRole;
   defaultProjectId: string | null;
   allProjects: ProjectItem[];
 }
@@ -44,6 +47,7 @@ const NONE = "__none__";
 export function AssignProjectsDialog({
   userId,
   userEmail,
+  globalRole,
   defaultProjectId,
   allProjects,
 }: AssignProjectsDialogProps) {
@@ -53,7 +57,10 @@ export function AssignProjectsDialog({
 
   // Local edit state, seeded from the server when the dialog opens.
   const [checked, setChecked] = useState<Set<string>>(new Set());
-  // Each project the person already has, with its role: saving keeps it.
+  // The role chosen per project: seeded from existing grants, edited in the
+  // dialog. Kept when a project is unticked and ticked again before saving.
+  const isGuest = globalRole === "guest";
+  const defaultRole: ProjectRole = isGuest ? "read" : "write";
   const [roles, setRoles] = useState<Map<string, ProjectRole>>(new Map());
   const [selectedDefault, setSelectedDefault] = useState<string | null>(
     defaultProjectId,
@@ -107,10 +114,11 @@ export function AssignProjectsDialog({
   const onSave = (): void => {
     setProjects.mutate({
       userId,
-      // Existing grants keep their role; newly ticked projects get `write`.
+      // Existing grants keep their stored role until changed; newly ticked
+      // projects start at Write (Read for a guest).
       projects: [...checked].map((projectId) => ({
         projectId,
-        role: roles.get(projectId) ?? "write",
+        role: isGuest ? "read" : (roles.get(projectId) ?? defaultRole),
       })),
       // Guard: the default must be one of the checked projects (or null).
       defaultProjectId:
@@ -141,6 +149,9 @@ export function AssignProjectsDialog({
         <div className="space-y-4">
           <div className="space-y-2">
             <Label>Memberships</Label>
+            {isGuest && (
+              <p className="text-xs text-fg-muted">Guests can only view.</p>
+            )}
             {membership.isLoading ? (
               <p className="text-sm text-fg-muted" data-testid="assign-loading">
                 Loading…
@@ -164,21 +175,36 @@ export function AssignProjectsDialog({
                 {allProjects.map((p) => (
                   <div
                     key={p.id}
-                    className="flex items-center justify-between gap-3 rounded-md border border-edge px-3 py-2"
+                    className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-md border border-edge px-3 py-2"
                   >
                     <Label
                       htmlFor={`assign-project-${p.id}`}
-                      className="cursor-pointer"
+                      className="min-w-0 flex-1 basis-32 cursor-pointer break-words"
                     >
                       {p.name}
                     </Label>
-                    <Switch
-                      id={`assign-project-${p.id}`}
-                      data-testid={`assign-project-${p.id}`}
-                      checked={checked.has(p.id)}
-                      onCheckedChange={(next) => toggle(p.id, next)}
-                      aria-label={`Toggle membership in ${p.name}`}
-                    />
+                    <div className="flex items-center gap-3">
+                      {checked.has(p.id) && (
+                        <ProjectRoleSelect
+                          value={roles.get(p.id) ?? defaultRole}
+                          onChange={(role) =>
+                            setRoles((prev) => new Map(prev).set(p.id, role))
+                          }
+                          guest={isGuest}
+                          showGuestNote={false}
+                          label={`Role in ${p.name}`}
+                          className="w-28"
+                          data-testid={`assign-role-${p.id}`}
+                        />
+                      )}
+                      <Switch
+                        id={`assign-project-${p.id}`}
+                        data-testid={`assign-project-${p.id}`}
+                        checked={checked.has(p.id)}
+                        onCheckedChange={(next) => toggle(p.id, next)}
+                        aria-label={`Toggle membership in ${p.name}`}
+                      />
+                    </div>
                   </div>
                 ))}
               </div>
