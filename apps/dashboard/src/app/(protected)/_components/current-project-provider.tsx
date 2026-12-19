@@ -2,9 +2,13 @@
 
 import { createContext, useContext, type ReactNode } from "react";
 
+import type { ProjectRole } from "@/lib/roles";
+
 export interface ProjectListItem {
   id: string;
   name: string;
+  /** The viewer's role on this project (admins: "owner", guests: "read"). */
+  viewerRole: ProjectRole;
 }
 
 interface CurrentProjectContextValue {
@@ -69,4 +73,16 @@ export function useCurrentProject(): CurrentProjectContextValue {
     );
   }
   return ctx;
+}
+
+/**
+ * The viewer's role on a project: the current one, or the one named. Null
+ * when it isn't known: no current project, or one that isn't in the viewer's
+ * list. Right in the server render too, so what a page shows by it doesn't
+ * change after.
+ */
+export function useProjectRole(projectId?: string): ProjectRole | null {
+  const { currentProjectId, projects } = useCurrentProject();
+  const id = projectId ?? currentProjectId;
+  return projects.find((p) => p.id === id)?.viewerRole ?? null;
 }

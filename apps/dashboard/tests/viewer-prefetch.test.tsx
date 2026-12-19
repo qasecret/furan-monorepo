@@ -21,6 +21,7 @@ import { getQueryKey } from "@trpc/react-query";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { TestProjectRole } from "./project-role";
 import {
   callsTo,
   createBackend,
@@ -390,6 +391,7 @@ function viewer(backend: Backend, step: string | null) {
   return (
     <TrpcBackend backend={backend}>
       <CommandRoleProvider role="editor">
+        <TestProjectRole role="write" />
         <Utils />
         {step !== null && (
           <DiffViewer

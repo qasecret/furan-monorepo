@@ -61,11 +61,11 @@ export type RevertOutput = Omit<RevertResult, "rediffSteps">;
  * atomically and recomputes the run status.
  *
  * Every procedure but `next` resolves its project from the run, build or action
- * (resolve-then-gate, like `runs.getById`): admins bypass the membership check, guests are refused,
- * anyone else must be a member. A member's handler acts in the project the
+ * (resolve-then-gate, like `runs.getById`): admins bypass the membership check,
+ * anyone else needs a grant on it, at least `write` for a procedure that
+ * decides (a guest never has it). A member's handler acts in the project the
  * gate resolved for that same resource (`ctx.gated`, behind a `lookup`) and
- * reads nothing to learn it; an
- * admin skips the gate, so the handler resolves the project itself, with the
+ * reads nothing to learn it; an admin skips the gate, so the handler resolves the project itself, with the
  * gate's own lookup, and answers NOT_FOUND for an unknown id.
  * `next` is the read of the queue: the caller names the project, and the
  * handler checks that the ids it names belong to it.
@@ -214,8 +214,8 @@ export const reviewRouter = t.router({
    * first pending step; `direction: "prev"` walks backwards. Read-only,
    * takes no locks: the answer is a hint, and a decision it leads to is
    * checked by the decide paths. The gate is the project's, named by the
-   * input (admins bypass membership; a guest is refused, as for every
-   * project-scoped read); `at` must belong to it (`requireAtInProject`).
+   * input (admins bypass membership; anyone else, a guest included, needs a
+   * grant on it); `at` must belong to it (`requireAtInProject`).
    */
   next: publicProcedure
     .input(nextInput)

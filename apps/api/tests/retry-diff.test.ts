@@ -23,6 +23,7 @@ import type { AppRouter } from "../src/trpc/v1/router.js";
 
 import { createTestApp, diffJobsEnqueued, type TestApp } from "./helpers.js";
 import {
+  addOutsiderGuest,
   addReviewRun,
   cleanupReviewSeeds,
   seedReviewRun,
@@ -246,10 +247,14 @@ d("retry a failed step's diff", () => {
       await failStep(rs.shots.home!.id);
       const input = { runId: rs.runId, checkpointId: rs.shots.home!.id };
 
-      for (const user of [rs.guest, rs.outsider]) {
+      for (const [user, message] of [
+        [rs.guest, "insufficient_project_role"],
+        [await addOutsiderGuest(h, rs), "FORBIDDEN"],
+        [rs.outsider, "FORBIDDEN"],
+      ] as const) {
         expect(
           await refusal(as(user).runs.retryDiff.mutate(input)),
-        ).toMatchObject({ code: "FORBIDDEN" });
+        ).toMatchObject({ code: "FORBIDDEN", message });
       }
 
       const step = await stepRow(rs.shots.home!.id);

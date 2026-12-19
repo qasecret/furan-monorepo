@@ -13,12 +13,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { type ViewerRole } from "@/lib/roles";
+import { can, type ProjectRole } from "@/lib/roles";
 import { trpc } from "@/lib/trpc";
 
 interface Props {
   projectId: string;
-  userRole: ViewerRole;
+  /** The viewer's role on this project; null when it is not known. */
+  projectRole: ProjectRole | null;
 }
 
 /**
@@ -32,18 +33,18 @@ interface Props {
  * `unresolved` for explicit review.
  *
  * Disabled states:
- *  - guest role: the mutation requires `project_members("write")` so a
- *    guest's submit would 403 server-side; we also disable client-side
- *    so the affordance isn't dangled in front of them.
+ *  - below Write on the project: the mutation requires `project:write`, so
+ *    the submit would 403 server-side; we also disable client-side so the
+ *    affordance isn't dangled in front of them.
  *  - branches not loaded / either selector empty / same-branch: the
  *    backend would reject same-branch with BAD_REQUEST, but disabling
  *    in the UI avoids the round-trip.
  *
  * Spec: furan-design/specs/2026-05-24-cross-branch-baseline-merge-design.md
  */
-export function MergeBaselinesPanel({ projectId, userRole }: Props) {
+export function MergeBaselinesPanel({ projectId, projectRole }: Props) {
   const router = useRouter();
-  const isGuest = userRole === "guest";
+  const viewOnly = !can(projectRole, "project:write");
   const branches = trpc.projects.listBranches.useQuery({ projectId });
   const [fromBranch, setFromBranch] = useState("");
   const [toBranch, setToBranch] = useState("");
@@ -67,7 +68,7 @@ export function MergeBaselinesPanel({ projectId, userRole }: Props) {
   });
 
   const disabled =
-    isGuest ||
+    viewOnly ||
     !fromBranch ||
     !toBranch ||
     fromBranch === toBranch ||
@@ -92,7 +93,7 @@ export function MergeBaselinesPanel({ projectId, userRole }: Props) {
             value={fromBranch}
             onChange={setFromBranch}
             options={branches.data ?? []}
-            disabled={isGuest}
+            disabled={viewOnly}
             testId="merge-from-branch"
           />
           <BranchSelect
@@ -100,7 +101,7 @@ export function MergeBaselinesPanel({ projectId, userRole }: Props) {
             value={toBranch}
             onChange={setToBranch}
             options={branches.data ?? []}
-            disabled={isGuest}
+            disabled={viewOnly}
             testId="merge-to-branch"
           />
           <Button

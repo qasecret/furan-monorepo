@@ -23,7 +23,7 @@ import { createTestApp, type TestApp } from "./helpers.js";
 
 // ADR-060: Visual-AI provider credentials in `image_comparison_config` are
 // write-only on every read path, and only admins may change provider /
-// baseUrl / apiKey. Editors keep the rest of "project settings write".
+// baseUrl / apiKey. A project owner who is an editor keeps the other settings.
 
 const skip = !process.env.DATABASE_URL;
 const d = skip ? describe.skip : describe;
@@ -94,7 +94,7 @@ async function seed(h: TestApp): Promise<Seeded> {
     .returning();
   await h.db
     .insert(projectMembers)
-    .values({ userId: editor!.id, projectId: project!.id });
+    .values({ userId: editor!.id, projectId: project!.id, role: "owner" });
 
   return {
     adminId: admin!.id,
@@ -184,7 +184,7 @@ d("Visual-AI provider settings lockdown (ADR-060)", () => {
     });
   });
 
-  describe("editors keep ordinary settings write", () => {
+  describe("a project owner keeps ordinary settings write", () => {
     it("can round-trip the redacted config with a knob change; the stored key survives", async () => {
       const api = client(baseUrl, s.editorJwt);
       const current = await api.projects.getById.query({

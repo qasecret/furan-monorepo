@@ -6,13 +6,17 @@ vi.mock("@/app/(protected)/_components/logout-action", () => ({
   logoutAction: vi.fn(),
 }));
 // AccountMenu reads the current project for its Settings link.
-const current = vi.hoisted(() => ({ id: "p1" as string | null }));
+const current = vi.hoisted(() => ({
+  id: "p1" as string | null,
+  role: "owner" as string | null,
+}));
 vi.mock("@/app/(protected)/_components/current-project-provider", () => ({
   useCurrentProject: () => ({
     currentProjectId: current.id,
     currentProject: null,
     projects: [],
   }),
+  useProjectRole: () => current.role,
 }));
 
 import { AccountMenu } from "@/app/(protected)/_components/account-menu";
@@ -21,6 +25,7 @@ import { ROLE_STYLE } from "@/lib/role-style";
 afterEach(() => {
   cleanup();
   current.id = "p1";
+  current.role = "owner";
 });
 
 describe("AccountMenu", () => {
@@ -72,6 +77,33 @@ describe("AccountMenu", () => {
       screen.getByRole("menuitem", { name: "API tokens" }).getAttribute("href"),
     ).toBe("/account/tokens");
     expect(screen.queryByRole("menuitem", { name: /settings/i })).toBeNull();
+  });
+
+  test("Settings is there for a project Owner only", async () => {
+    const user = userEvent.setup();
+    for (const [projectRole, shown] of [
+      ["owner", true],
+      ["write", false],
+      ["read", false],
+      [null, false],
+    ] as const) {
+      current.role = projectRole;
+      render(<AccountMenu email="me@x.io" initial="M" role="editor" />);
+      await user.click(screen.getByTestId("account-menu-trigger"));
+      expect(
+        screen.queryByRole("menuitem", { name: /settings/i }) !== null,
+        `${projectRole}`,
+      ).toBe(shown);
+      cleanup();
+    }
+  });
+
+  test("with neither API tokens nor Settings there is one separator, not two", async () => {
+    current.role = "read";
+    const user = userEvent.setup();
+    render(<AccountMenu email="me@x.io" initial="M" role="guest" />);
+    await user.click(screen.getByTestId("account-menu-trigger"));
+    expect(screen.getAllByRole("separator")).toHaveLength(1);
   });
 
   test("role chip uses the shared role style for every role", async () => {

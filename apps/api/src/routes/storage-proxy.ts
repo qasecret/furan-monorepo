@@ -3,7 +3,7 @@ import {
   eq,
   exists,
   inArray,
-  projectMembers,
+  listProjectGrants,
   screenshots,
   sql,
   testRuns,
@@ -24,18 +24,17 @@ import type { AuthedUser } from "../plugins/auth.js";
 /**
  * GET /api/v1/storage/:key — project-scoped proxy for storage bytes.
  *
- * Authorization: admins/owners see everything; guests see nothing, whatever
- * projects they're members of, as at every project gate
- * (`requireProjectMember`, `projectMember`); any other caller may only fetch
- * a key that belongs to a project they're a member of. A key is
+ * Authorization: admins/owners see everything; any other caller, a guest
+ * included, may only fetch a key that belongs to a project they have a grant
+ * on, direct or through a group (any role may read). A key is
  * attributed to a project via the DB rows that reference it —
  * `screenshots.{image,dom,element_map,diff_image}_key` and
  * `test_runs.{image,diff}_name` (all carry `project_id`; see
  * {@link KEY_OWNERSHIP_SOURCES}). A key the caller can't prove ownership of
  * returns 404 (not 403) so the endpoint never confirms the existence of
- * another tenant's content. A guest gets that same 404 (not the gates' 403),
- * so every refusal here has one body. (Content-addressed sha256 keys are unguessable, but that
- * was defense-by-obscurity — this closes the actual cross-tenant read.)
+ * another tenant's content; every refusal here has that one body.
+ * (Content-addressed sha256 keys are unguessable, but that was
+ * defense-by-obscurity — this closes the actual cross-tenant read.)
  */
 export const paramsSchema = z.object({
   key: z
@@ -70,13 +69,13 @@ export async function registerStorageProxyRoute(
       }
       const { key } = parsed.data;
 
-      // Project-scope: guests read nothing; other non-admins may only read
-      // keys owned by a project they belong to. 404 (not 403) for every
-      // refusal, a guest's too, to avoid confirming existence cross-tenant.
+      // Project-scope: non-admins may only read keys owned by a project they
+      // have a grant on. 404 (not 403) for every refusal, to avoid confirming
+      // existence cross-tenant.
       // This IS the authorization boundary, so — like the requireProjectMember
       // gate — it runs PRIVILEGED (RLS bypass): callerCanAccessKey decides
-      // access from the caller's membership set + key ownership, and must not be
-      // subject to the RLS it enforces (ADR-058). The S3 fetch below stays
+      // access from the caller's granted projects + key ownership, and must not
+      // be subject to the RLS it enforces (ADR-058). The S3 fetch below stays
       // outside the transaction so a slow object read never holds a DB conn.
       const auth = req.auth;
       const allowed =
@@ -234,18 +233,16 @@ export function keyOwnershipQuery(
  * True if `auth` may read the storage `key`. Admins/owners bypass — by role
  * only, so an admin's session or `legacy` token keeps it like the other
  * membership gates (ADR-064 step A); a scoped API token doesn't bypass by
- * role (step B). Guests are refused next, before any lookup, as those gates
- * refuse them: a guest reads no project's data, member or not, so the answer
- * never depends on the key. Otherwise the key must be referenced by a row
- * (see {@link KEY_OWNERSHIP_SOURCES}) in one of the projects the caller may
- * read: its member projects, or for a scoped API token its bound project (an
- * admin's bound token reads it as a member would) or, unbound, its member
- * projects with no admin bypass (step B). The member-project set is cached per
- * user (short TTL) since the diff viewer fetches many keys per page and the
- * set is stable between membership changes; the ownership check itself is
- * never cached. The role is the live one (see `plugins/auth.ts`), so a
- * demotion to guest applies to the next fetch even while the cached set still
- * names the user's projects.
+ * role (step B). Otherwise the key must be referenced by a row (see
+ * {@link KEY_OWNERSHIP_SOURCES}) in one of the projects the caller may read:
+ * those they have a grant on, whatever its role (every role reads, and a
+ * guest's is capped at read), or for a scoped API token its bound project (an
+ * admin's bound token reads it as a member would) or, unbound, its owner's
+ * granted projects with no admin bypass (step B). The set of granted projects
+ * is cached per user (short TTL) since the diff viewer fetches many keys per
+ * page and the set is stable between grant changes; the ownership check itself
+ * is never cached. The global role is the live one (see `plugins/auth.ts`), so
+ * an admin demoted to guest loses the bypass on the next fetch.
  */
 async function callerCanAccessKey(
   db: DB,
@@ -255,9 +252,8 @@ async function callerCanAccessKey(
 ): Promise<boolean> {
   const scoped = isScopedToken(auth);
   if (!scoped && isAtLeastAdmin(auth.role)) return true;
-  if (auth.role === "guest") return false;
 
-  let projectIds = await memberProjectIds(db, auth.id, cache);
+  let projectIds = await grantedProjectIds(db, auth.id, cache);
   if (scoped && auth.projectId !== null) {
     const bound = auth.projectId;
     projectIds = bypassesMembership(auth, bound)
@@ -273,12 +269,12 @@ async function callerCanAccessKey(
 }
 
 /**
- * The project ids `userId` belongs to, served from cache when present (the
- * storage-proxy hot path). Cache hits skip the `project_members` lookup; a
- * miss reads the DB and populates the cache. Both hits and empty sets are
- * cached so a repeated fetch by a non-member is also cheap.
+ * The project ids `userId` has a grant on, served from cache when present (the
+ * storage-proxy hot path). Cache hits skip the grants lookup; a miss reads the
+ * DB and populates the cache. Both hits and empty sets are cached so a repeated
+ * fetch by someone without a grant is also cheap.
  */
-async function memberProjectIds(
+async function grantedProjectIds(
   db: DB,
   userId: string,
   cache: MemberProjectsCache | null,
@@ -286,11 +282,8 @@ async function memberProjectIds(
   const cached = cache ? await cache.get(userId) : null;
   if (cached) return cached;
 
-  const memberRows = await db
-    .select({ projectId: projectMembers.projectId })
-    .from(projectMembers)
-    .where(eq(projectMembers.userId, userId));
-  const projectIds = memberRows.map((r) => r.projectId);
+  const grants = await listProjectGrants(db, userId);
+  const projectIds = grants.map((g) => g.projectId);
 
   if (cache) await cache.set(userId, projectIds);
   return projectIds;

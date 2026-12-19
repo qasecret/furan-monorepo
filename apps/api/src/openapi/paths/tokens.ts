@@ -36,7 +36,7 @@ export function registerTokensPaths(): void {
     path: "/account/tokens",
     summary: "Create a personal access token. Raw token is returned ONCE.",
     description:
-      "New tokens default to scope `sdk`, every project you're a member of, and a 90-day lifetime (capped by FURAN_PAT_MAX_LIFETIME_DAYS).",
+      "New tokens default to scope `sdk`, every project you have access to, and a 90-day lifetime (capped by FURAN_PAT_MAX_LIFETIME_DAYS). Your role on each project limits what the token can do there.",
     tags: ["tokens"],
     security: [{ bearerAuth: [] }],
     request: {
@@ -58,7 +58,8 @@ export function registerTokensPaths(): void {
         content: { "application/json": { schema: errorResponseSchema } },
       },
       403: {
-        description: "Called with an API token (`session_required`)",
+        description:
+          "Called with an API token (`session_required`), or an `sdk` token for a project the caller can only read (`insufficient_project_role`)",
         content: { "application/json": { schema: errorResponseSchema } },
       },
       404: {

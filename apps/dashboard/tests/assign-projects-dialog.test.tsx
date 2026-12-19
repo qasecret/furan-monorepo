@@ -19,12 +19,16 @@ vi.mock("next/navigation", () => ({
 }));
 
 const setProjectsMutate = vi.fn();
-// The user already belongs to p1 + p2 (drives the pre-checked boxes).
-const MEMBERSHIP = ["p1", "p2"];
+// The user already belongs to p1 + p2 (drives the pre-checked boxes), p2 as an
+// owner: saving must keep that role.
+const MEMBERSHIP: { projectId: string; role: "read" | "write" | "owner" }[] = [
+  { projectId: "p1", role: "write" },
+  { projectId: "p2", role: "owner" },
+];
 
 // Mutable so individual tests can exercise the loading / error gate.
 let membershipResult: {
-  data: string[] | undefined;
+  data: typeof MEMBERSHIP | undefined;
   isLoading: boolean;
   isError: boolean;
 } = { data: MEMBERSHIP, isLoading: false, isError: false };
@@ -83,6 +87,7 @@ describe("AssignProjectsDialog", () => {
       <AssignProjectsDialog
         userId={USER_ID}
         userEmail="alice@x.test"
+        globalRole="editor"
         defaultProjectId="p1"
         allProjects={ALL_PROJECTS}
       />,
@@ -101,6 +106,7 @@ describe("AssignProjectsDialog", () => {
       <AssignProjectsDialog
         userId={USER_ID}
         userEmail="alice@x.test"
+        globalRole="editor"
         defaultProjectId="p1"
         allProjects={ALL_PROJECTS}
       />,
@@ -122,6 +128,7 @@ describe("AssignProjectsDialog", () => {
       <AssignProjectsDialog
         userId={USER_ID}
         userEmail="alice@x.test"
+        globalRole="editor"
         defaultProjectId={null}
         allProjects={ALL_PROJECTS}
       />,
@@ -142,12 +149,21 @@ describe("AssignProjectsDialog", () => {
     const [payload] = setProjectsMutate.mock.calls[0] as [
       {
         userId: string;
-        projectIds: string[];
+        projects: { projectId: string; role: string }[];
         defaultProjectId: string | null;
       },
     ];
     expect(payload.userId).toBe(USER_ID);
-    expect([...payload.projectIds].sort()).toEqual(["p1", "p2", "p3"]);
+    // Existing grants keep their role; the newly ticked p3 gets write.
+    expect(
+      [...payload.projects].sort((a, b) =>
+        a.projectId.localeCompare(b.projectId),
+      ),
+    ).toEqual([
+      { projectId: "p1", role: "write" },
+      { projectId: "p2", role: "owner" },
+      { projectId: "p3", role: "write" },
+    ]);
     expect(payload.defaultProjectId).toBe("p3");
   });
 
@@ -157,6 +173,7 @@ describe("AssignProjectsDialog", () => {
       <AssignProjectsDialog
         userId={USER_ID}
         userEmail="alice@x.test"
+        globalRole="editor"
         defaultProjectId="p1"
         allProjects={ALL_PROJECTS}
       />,
@@ -171,11 +188,11 @@ describe("AssignProjectsDialog", () => {
     expect(setProjectsMutate).toHaveBeenCalledTimes(1);
     const [payload] = setProjectsMutate.mock.calls[0] as [
       {
-        projectIds: string[];
+        projects: { projectId: string; role: string }[];
         defaultProjectId: string | null;
       },
     ];
-    expect([...payload.projectIds].sort()).toEqual(["p2"]);
+    expect(payload.projects).toEqual([{ projectId: "p2", role: "owner" }]);
     expect(payload.defaultProjectId).toBeNull();
   });
 
@@ -186,6 +203,7 @@ describe("AssignProjectsDialog", () => {
       <AssignProjectsDialog
         userId={USER_ID}
         userEmail="alice@x.test"
+        globalRole="editor"
         defaultProjectId={null}
         allProjects={ALL_PROJECTS}
       />,
@@ -198,5 +216,88 @@ describe("AssignProjectsDialog", () => {
       (screen.getByTestId("assign-projects-save") as HTMLButtonElement)
         .disabled,
     ).toBe(true);
+  });
+
+  test("a role picker shows only for ticked projects, named by project", async () => {
+    const user = userEvent.setup();
+    render(
+      <AssignProjectsDialog
+        userId={USER_ID}
+        userEmail="alice@x.test"
+        globalRole="editor"
+        defaultProjectId={null}
+        allProjects={ALL_PROJECTS}
+      />,
+    );
+    await user.click(screen.getByTestId("assign-projects-trigger"));
+
+    expect(
+      screen.getByRole("combobox", { name: "Role in Alpha" }),
+    ).toBeDefined();
+    expect(
+      screen.queryByRole("combobox", { name: "Role in Gamma" }),
+    ).toBeNull();
+    // Existing grants show their stored role.
+    expect(
+      screen.getByRole("combobox", { name: "Role in Beta" }).textContent,
+    ).toBe("Owner");
+    // A newly ticked project starts at Write.
+    await user.click(screen.getByTestId("assign-project-p3"));
+    expect(
+      screen.getByRole("combobox", { name: "Role in Gamma" }).textContent,
+    ).toBe("Write");
+  });
+
+  test("a changed role is submitted, and survives unticking and ticking again", async () => {
+    const user = userEvent.setup();
+    render(
+      <AssignProjectsDialog
+        userId={USER_ID}
+        userEmail="alice@x.test"
+        globalRole="editor"
+        defaultProjectId={null}
+        allProjects={ALL_PROJECTS}
+      />,
+    );
+    await user.click(screen.getByTestId("assign-projects-trigger"));
+    await user.click(screen.getByTestId("assign-project-p3"));
+    await user.click(screen.getByRole("combobox", { name: "Role in Gamma" }));
+    await user.click(screen.getByRole("option", { name: /^Read/ }));
+    await user.click(screen.getByTestId("assign-project-p3"));
+    await user.click(screen.getByTestId("assign-project-p3"));
+    expect(
+      screen.getByRole("combobox", { name: "Role in Gamma" }).textContent,
+    ).toBe("Read");
+    await user.click(screen.getByTestId("assign-projects-save"));
+    const [payload] = setProjectsMutate.mock.calls[0] as [
+      { projects: { projectId: string; role: string }[] },
+    ];
+    expect(payload.projects).toContainEqual({ projectId: "p3", role: "read" });
+  });
+
+  test("a guest gets Read everywhere, with pickers disabled", async () => {
+    const user = userEvent.setup();
+    render(
+      <AssignProjectsDialog
+        userId={USER_ID}
+        userEmail="gus@x.test"
+        globalRole="guest"
+        defaultProjectId={null}
+        allProjects={ALL_PROJECTS}
+      />,
+    );
+    await user.click(screen.getByTestId("assign-projects-trigger"));
+    await user.click(screen.getByTestId("assign-project-p3"));
+    const picker = screen.getByRole("combobox", {
+      name: "Role in Gamma",
+    }) as HTMLButtonElement;
+    expect(picker.disabled).toBe(true);
+    expect(picker.textContent).toBe("Read");
+    expect(screen.getByText("Guests can only view.")).toBeDefined();
+    await user.click(screen.getByTestId("assign-projects-save"));
+    const [payload] = setProjectsMutate.mock.calls[0] as [
+      { projects: { role: string }[] },
+    ];
+    expect(payload.projects.every((g) => g.role === "read")).toBe(true);
   });
 });

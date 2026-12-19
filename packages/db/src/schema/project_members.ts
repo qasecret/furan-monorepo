@@ -1,5 +1,6 @@
 import { pgTable, uuid, timestamp, unique, index } from "drizzle-orm/pg-core";
 
+import { projectRoleEnum } from "./enums.js";
 import { projects } from "./projects.js";
 import { users } from "./users.js";
 
@@ -13,6 +14,7 @@ export const projectMembers = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
+    role: projectRoleEnum("role").notNull().default("write"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

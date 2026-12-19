@@ -45,6 +45,9 @@ import { createTestApp, type TestApp } from "./helpers.js";
  *     (`insufficient_scope`);
  *   - bound → that project only (an admin skips membership there); unbound →
  *     member projects only, no admin bypass;
+ *   - never more than its owner's role on the project allows
+ *     (`insufficient_project_role`); an admin's grant, however low, only says
+ *     where an unbound token works;
  *   - its approve accepts only `new` checkpoints;
  *   - refusals are audited (`token.denied`, throttled).
  * `legacy` tokens keep step A (pat-session-only.test.ts).
@@ -583,6 +586,46 @@ d("scoped API tokens (ADR-064 step B)", () => {
       ]);
     });
 
+    test("an admin's read grant opens the project to an unbound token in full; an editor's does not", async () => {
+      await h.db.update(projectMembers).set({ role: "read" });
+
+      const admin = await insertToken(h, s.admin.id);
+      expect((await createBuild(admin.raw, s.projectA)).statusCode).toBe(201);
+
+      const editor = await insertToken(h, s.editor.id);
+      const refused = await createBuild(editor.raw, s.projectA);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toMatchObject({
+        code: "insufficient_project_role",
+      });
+      const read = await h.app.inject({
+        method: "GET",
+        url: `/projects/${s.projectA}/builds`,
+        headers: bearer(editor.raw),
+      });
+      expect(read.statusCode).toBe(200);
+      // Only the admin's build was made.
+      expect((read.json() as { items: unknown[] }).items).toHaveLength(1);
+
+      // The project list says the same: the admin's token is `owner`, only
+      // where the admin has a grant; the editor's is what the grant says.
+      const listed = async (raw: string) => {
+        const res = await h.app.inject({
+          method: "GET",
+          url: "/projects",
+          headers: bearer(raw),
+        });
+        return (res.json() as Array<{ id: string; viewerRole: string }>).map(
+          (p) => [p.id, p.viewerRole],
+        );
+      };
+      expect(await listed(admin.raw)).toEqual([[s.projectA, "owner"]]);
+      expect(await listed(editor.raw)).toEqual([
+        [s.projectA, "read"],
+        [s.projectB, "read"],
+      ]);
+    });
+
     test("an admin token bound to a non-member project works there, nowhere else", async () => {
       const t = await insertToken(h, s.admin.id, { projectId: s.projectC });
       expect((await createBuild(t.raw, s.projectC)).statusCode).toBe(201);
@@ -592,9 +635,10 @@ d("scoped API tokens (ADR-064 step B)", () => {
         url: "/projects",
         headers: bearer(t.raw),
       });
-      expect(list.json().map((p: { id: string }) => p.id)).toEqual([
-        s.projectC,
+      expect(list.json()).toMatchObject([
+        { id: s.projectC, viewerRole: "owner" },
       ]);
+      expect(list.json()).toHaveLength(1);
     });
 
     test("a legacy admin token keeps the step-A membership bypass", async () => {

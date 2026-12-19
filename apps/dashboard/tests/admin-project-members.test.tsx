@@ -10,15 +10,25 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+const { toastSuccess, toastError } = vi.hoisted(() => ({
+  toastSuccess: vi.fn(),
+  toastError: vi.fn(),
+}));
 vi.mock("sonner", () => ({
-  toast: { success: vi.fn(), error: vi.fn() },
+  toast: { success: toastSuccess, error: toastError },
 }));
 
 const addMutate = vi.fn();
 const removeMutate = vi.fn();
 const listInvalidate = vi.fn();
+const setRoleMutate = vi.fn();
+// When set, setRole.mutate fails with this message (via the hook's onError).
+let setRoleFailure: string | null = null;
+// The same for add.mutate.
+let addFailure: string | null = null;
 
 vi.mock("@/lib/trpc", () => ({
   trpc: {
@@ -31,14 +41,24 @@ vi.mock("@/lib/trpc", () => ({
               userId: "11111111-1111-4111-8111-111111111111",
               createdAt: new Date("2026-05-01T00:00:00Z"),
               email: "alice@x.test",
-              role: "editor",
+              role: "write",
+              globalRole: "editor",
             },
             {
               id: "m2",
               userId: "22222222-2222-4222-8222-222222222222",
               createdAt: new Date("2026-05-02T00:00:00Z"),
               email: "bob@x.test",
-              role: "editor",
+              role: "write",
+              globalRole: "editor",
+            },
+            {
+              id: "m3",
+              userId: "33333333-3333-4333-8333-333333333334",
+              createdAt: new Date("2026-05-03T00:00:00Z"),
+              email: "gus@x.test",
+              role: "read",
+              globalRole: "guest",
             },
           ],
           isLoading: false,
@@ -48,11 +68,29 @@ vi.mock("@/lib/trpc", () => ({
       add: {
         useMutation: (opts?: {
           onSuccess?: () => void;
-          onError?: (e: Error) => void;
+          onError?: (e: { message: string }) => void;
         }) => ({
-          mutate: addMutate,
+          mutate: (input: unknown) => {
+            addMutate(input);
+            if (addFailure !== null) opts?.onError?.({ message: addFailure });
+          },
           isPending: false,
-          ...(opts ?? {}),
+        }),
+      },
+      setRole: {
+        useMutation: (opts?: {
+          onSuccess?: () => Promise<void> | void;
+          onError?: (e: { message: string }) => void;
+        }) => ({
+          mutate: (input: unknown) => {
+            setRoleMutate(input);
+            if (setRoleFailure !== null) {
+              opts?.onError?.({ message: setRoleFailure });
+            } else {
+              void opts?.onSuccess?.();
+            }
+          },
+          isPending: false,
         }),
       },
       remove: {
@@ -83,6 +121,11 @@ beforeEach(() => {
   addMutate.mockReset();
   removeMutate.mockReset();
   listInvalidate.mockReset();
+  setRoleMutate.mockReset();
+  toastSuccess.mockReset();
+  toastError.mockReset();
+  setRoleFailure = null;
+  addFailure = null;
 });
 
 afterEach(() => {
@@ -116,6 +159,59 @@ describe("ProjectMembersTable", () => {
   });
 });
 
+describe("ProjectMembersTable project roles", () => {
+  const ALICE = "11111111-1111-4111-8111-111111111111";
+
+  test("global role and project role are separate columns", () => {
+    render(<ProjectMembersTable projectId={PROJECT_ID} />);
+    expect(screen.getByText("Global role")).toBeDefined();
+    expect(screen.getByText("Project role")).toBeDefined();
+  });
+
+  test("changing the role saves through members.setRole and confirms", async () => {
+    const user = userEvent.setup();
+    render(<ProjectMembersTable projectId={PROJECT_ID} />);
+    await user.click(
+      screen.getByRole("combobox", { name: "Project role for alice@x.test" }),
+    );
+    await user.click(screen.getByRole("option", { name: /^Owner/ }));
+    expect(setRoleMutate).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      userId: ALICE,
+      role: "owner",
+    });
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    expect(listInvalidate).toHaveBeenCalledWith({ projectId: PROJECT_ID });
+  });
+
+  test("an admin_grant_protected failure shows the plain message and reverts", async () => {
+    setRoleFailure = "admin_grant_protected";
+    const user = userEvent.setup();
+    render(<ProjectMembersTable projectId={PROJECT_ID} />);
+    const picker = screen.getByRole("combobox", {
+      name: "Project role for alice@x.test",
+    });
+    await user.click(picker);
+    await user.click(screen.getByRole("option", { name: /^Owner/ }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(
+        "Only an admin can change an admin's access.",
+      ),
+    );
+    expect(picker.textContent).toBe("Write");
+  });
+
+  test("a guest's picker is fixed at Read", () => {
+    render(<ProjectMembersTable projectId={PROJECT_ID} />);
+    const picker = screen.getByRole("combobox", {
+      name: "Project role for gus@x.test",
+    }) as HTMLButtonElement;
+    expect(picker.disabled).toBe(true);
+    expect(picker.textContent).toBe("Read");
+    expect(screen.getByText("Guests can only view.")).toBeDefined();
+  });
+});
+
 describe("AddMemberDialog", () => {
   test("submit calls trpc.members.add.mutate with { projectId, email }", async () => {
     render(<AddMemberDialog projectId={PROJECT_ID} />);
@@ -131,7 +227,55 @@ describe("AddMemberDialog", () => {
     expect(addMutate).toHaveBeenCalledWith({
       projectId: PROJECT_ID,
       email: "carol@x.test",
+      role: "write",
     });
+  });
+
+  test("sends the chosen role and says guests always get Read", async () => {
+    const user = userEvent.setup();
+    render(<AddMemberDialog projectId={PROJECT_ID} />);
+    await user.click(screen.getByTestId("add-member-button"));
+    await user.type(await screen.findByTestId("add-email-input"), "dan@x.test");
+    expect(screen.getByText("Guests always get Read.")).toBeDefined();
+    await user.click(
+      screen.getByRole("combobox", { name: "Role in this project" }),
+    );
+    await user.click(screen.getByRole("option", { name: /^Read/ }));
+    await user.click(screen.getByTestId("submit-add"));
+    await waitFor(() => expect(addMutate).toHaveBeenCalledTimes(1));
+    expect(addMutate).toHaveBeenCalledWith({
+      projectId: PROJECT_ID,
+      email: "dan@x.test",
+      role: "read",
+    });
+  });
+
+  test("closing without adding forgets the email, the role and any message", async () => {
+    const user = userEvent.setup();
+    addFailure = "no_user_with_that_email";
+    render(<AddMemberDialog projectId={PROJECT_ID} />);
+    await user.click(screen.getByTestId("add-member-button"));
+    await user.type(await screen.findByTestId("add-email-input"), "eve@x.test");
+    await user.click(
+      screen.getByRole("combobox", { name: "Role in this project" }),
+    );
+    await user.click(screen.getByRole("option", { name: /^Owner/ }));
+    await user.click(screen.getByTestId("submit-add"));
+    expect(await screen.findByText("No user with that email")).toBeDefined();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("add-member-form")).toBeNull(),
+    );
+    await user.click(screen.getByTestId("add-member-button"));
+
+    const email = await screen.findByTestId("add-email-input");
+    expect((email as HTMLInputElement).value).toBe("");
+    expect(
+      screen.getByRole("combobox", { name: "Role in this project" })
+        .textContent,
+    ).toBe("Write");
+    expect(screen.queryByText("No user with that email")).toBeNull();
   });
 });
 

@@ -796,7 +796,14 @@ describe("the toolbar without a baseline", () => {
     ).getAllByRole("radio") as HTMLButtonElement[];
 
   test("every mode but side by side is aria-disabled, titled Needs a baseline, and does nothing", () => {
-    render(<ViewerToolbar runId="r1" checkpointId="c1" hasBaseline={false} />);
+    render(
+      <ViewerToolbar
+        canReview
+        runId="r1"
+        checkpointId="c1"
+        hasBaseline={false}
+      />,
+    );
     const buttons = modeButtons();
     expect(buttons.length).toBeGreaterThan(1);
     for (const b of buttons) {
@@ -815,7 +822,14 @@ describe("the toolbar without a baseline", () => {
 
   test("a stored mode that needs a baseline shows side by side as the selected one, and is kept", () => {
     useViewerPrefs.setState((s) => ({ prefs: { ...s.prefs, mode: "diff" } }));
-    render(<ViewerToolbar runId="r1" checkpointId="c1" hasBaseline={false} />);
+    render(
+      <ViewerToolbar
+        canReview
+        runId="r1"
+        checkpointId="c1"
+        hasBaseline={false}
+      />,
+    );
     const selected = modeButtons().filter(
       (b) => b.getAttribute("aria-checked") === "true",
     );
@@ -824,7 +838,9 @@ describe("the toolbar without a baseline", () => {
   });
 
   test("with a baseline, no mode is disabled", () => {
-    render(<ViewerToolbar runId="r1" checkpointId="c1" hasBaseline />);
+    render(
+      <ViewerToolbar canReview runId="r1" checkpointId="c1" hasBaseline />,
+    );
     for (const b of modeButtons()) {
       expect(b.hasAttribute("aria-disabled")).toBe(false);
     }

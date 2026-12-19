@@ -30,6 +30,7 @@ vi.mock("@/components/diff-viewer/RunCommentPanel", () => ({
   RunCommentPanel: () => <div data-testid="comment-panel" />,
 }));
 
+import { TestProjectRole } from "./project-role";
 import { createBackend, TrpcBackend } from "./trpc-backend";
 
 import { CurrentProjectProvider } from "@/app/(protected)/_components/current-project-provider";
@@ -120,7 +121,7 @@ function Viewer({
         {...(onTab ? { onTab } : {})}
         editor={{ content: <IgnoreRegionListPanel viewport={null} />, count }}
       >
-        <TestInfoSidebar {...INFO} stepLabel={stepLabel} />
+        <TestInfoSidebar canReview {...INFO} stepLabel={stepLabel} />
       </InfoRail>
     </div>
   );
@@ -137,8 +138,9 @@ function Page({ children }: { children?: ReactNode }) {
   return (
     <TrpcBackend backend={backend}>
       <CommandRoleProvider role="editor">
+        <TestProjectRole role="write" />
         <CurrentProjectProvider
-          initialProjects={[{ id: "p1", name: "Acme" }]}
+          initialProjects={[{ id: "p1", name: "Acme", viewerRole: "write" }]}
           initialDefaultProjectId="p1"
         >
           <GlobalCommands />

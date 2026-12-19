@@ -35,6 +35,7 @@ vi.mock("@/app/(protected)/_components/current-project-provider", () => ({
     currentProject: null,
     projects: [],
   }),
+  useProjectRole: () => null,
 }));
 
 import { TopBar } from "@/app/(protected)/_components/top-bar";

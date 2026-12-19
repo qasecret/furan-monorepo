@@ -1,3 +1,4 @@
+import { can, type ProjectRole } from "@furan/shared-types";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -312,6 +313,7 @@ interface MockData {
   baselineSource: unknown;
   diffName: string | null;
   comment: string | null;
+  diffThresholdOverride?: number | null;
   ignoreAreas: unknown;
   variationIgnoreAreas: unknown;
   autoApproved: boolean;
@@ -586,6 +588,8 @@ import { loopHandoff, useLoopCue } from "../src/lib/review/use-review-loop";
 import { useInFlightStore } from "../src/lib/review/use-review-mutations";
 import { useUndoStore } from "../src/lib/review/use-undo-store";
 
+import { TestProjectRole } from "./project-role";
+
 import { usePaletteStore } from "@/components/cmdk/use-command-palette";
 import { useShortcutsSheet } from "@/components/shortcuts/use-shortcuts-sheet";
 import { CommandDispatcher } from "@/lib/commands/dispatcher";
@@ -596,7 +600,6 @@ import {
   resolveCommands,
   useCommandRegistry,
 } from "@/lib/commands/registry";
-import { canReviewRole, type ViewerRole } from "@/lib/roles";
 
 /**
  * The protected layout's keyboard, around every viewer here, as the app
@@ -604,12 +607,15 @@ import { canReviewRole, type ViewerRole } from "@/lib/roles";
  * dispatcher, which runs the viewer's keys from the registry. A reviewer,
  * unless a test says otherwise.
  */
-const keyboard: { role: ViewerRole } = { role: "editor" };
+const keyboard: { projectRole: ProjectRole | null } = {
+  projectRole: "write",
+};
 // The layout's providers: the global undo reads a query client.
 const layoutQueryClient = new QueryClient();
 function Keyboard({ children }: { children: ReactNode }) {
   return (
-    <CommandRoleProvider role={keyboard.role}>
+    <CommandRoleProvider role="editor">
+      <TestProjectRole role={keyboard.projectRole} />
       <QueryClientProvider client={layoutQueryClient}>
         <GlobalCommands />
       </QueryClientProvider>
@@ -638,7 +644,7 @@ function DiffViewer(
 ) {
   return (
     <ViewerUnderTest
-      canReview={canReviewRole(keyboard.role)}
+      canReview={can(keyboard.projectRole, "project:write")}
       userId={null}
       {...props}
     />
@@ -670,7 +676,7 @@ afterEach(() => resetStepsLeftForTests());
 
 beforeEach(() => {
   mockGroup = undefined;
-  keyboard.role = "editor";
+  keyboard.projectRole = "write";
   // A fresh visit: the default preferences, none read yet, and a fit view.
   useViewerPrefs.setState({
     userId: null,
@@ -4454,18 +4460,18 @@ describe("DiffViewer key hints come from the registry", () => {
     );
     cleanup();
 
-    // A guest: navigation only. No decision, and nothing of theirs to undo.
-    keyboard.role = "guest";
-    const guest = render(viewer());
-    expect(hintKeys(guest)).toEqual(["←", "→", "J", "K"]);
-    expect(guest.getByTestId("diff-viewer-shortcut-hints").textContent).toBe(
+    // A Read member: navigation only. No decision, and no undo.
+    keyboard.projectRole = "read";
+    const reader = render(viewer());
+    expect(hintKeys(reader)).toEqual(["←", "→", "J", "K"]);
+    expect(reader.getByTestId("diff-viewer-shortcut-hints").textContent).toBe(
       "←→navigateJKnext/prev pending",
     );
-    expect(guest.queryByTestId("shortcut-hint-undo")).toBeNull();
+    expect(reader.queryByTestId("shortcut-hint-undo")).toBeNull();
     cleanup();
 
     // Single-key shortcuts off: only the keys that still do something.
-    keyboard.role = "editor";
+    keyboard.projectRole = "write";
     useSingleKeyStore.setState({ on: false });
     const off = render(viewer());
     expect(hintKeys(off)).toEqual(["←", "→", "Ctrl+Z"]);
@@ -4488,19 +4494,19 @@ describe("DiffViewer key hints come from the registry", () => {
     expect(next.getAttribute("title")).toBe("Next pending step (J)");
     cleanup();
 
-    // A guest has no decision buttons (R14); J is still theirs.
-    keyboard.role = "guest";
-    const guest = render(viewer());
-    expect(guest.queryByTestId("approve-checkpoint-button")).toBeNull();
+    // A Read member has no decision buttons (R14); J is still theirs.
+    keyboard.projectRole = "read";
+    const reader = render(viewer());
+    expect(reader.queryByTestId("approve-checkpoint-button")).toBeNull();
     expect(
-      guest
+      reader
         .getByTestId("header-next-pending")
         .getAttribute("aria-keyshortcuts"),
     ).toBe("J");
     cleanup();
 
     // With single-key shortcuts off, no button names a key that does nothing.
-    keyboard.role = "editor";
+    keyboard.projectRole = "write";
     useSingleKeyStore.setState({ on: false });
     const off = render(viewer());
     expect(
@@ -4554,7 +4560,7 @@ describe("DiffViewer key hints come from the registry", () => {
   });
 });
 
-// R14: the server says whether this viewer may review. A guest gets the
+// R14: the server says whether this viewer may review. A Read member gets the
 // step's state and its decision, read-only, and no way to decide.
 describe("DiffViewer decision buttons follow canReview", () => {
   const DECIDED = {
@@ -4608,8 +4614,8 @@ describe("DiffViewer decision buttons follow canReview", () => {
     };
   }
 
-  test("a guest sees no Approve / Reject / Mark as Bug in the viewer", () => {
-    keyboard.role = "guest";
+  test("a Read member sees no Approve / Reject / Mark as Bug in the viewer", () => {
+    keyboard.projectRole = "read";
     pendingWithEverything();
     const pending = render(
       <DiffViewer
@@ -4622,8 +4628,10 @@ describe("DiffViewer decision buttons follow canReview", () => {
     for (const id of DECISION_CONTROLS) {
       expect(pending.queryByTestId(id), id).toBeNull();
     }
-    // The run's state is still on show.
+    // The run's state is still on show, and the header ends with the loop: no
+    // empty action slot behind a divider.
     expect(pending.getByTestId("contextual-header")).toBeDefined();
+    expect(pending.queryByTestId("approval-bar")).toBeNull();
     cleanup();
 
     // A decided step: its decision reads as before, with no Undo.
@@ -4662,7 +4670,7 @@ describe("DiffViewer decision buttons follow canReview", () => {
     expect(overridden.queryByTestId("reset-override")).toBeNull();
   });
 
-  test("an editor still does", () => {
+  test("a Write member still does", () => {
     pendingWithEverything();
     const pending = render(
       <DiffViewer
@@ -4712,6 +4720,71 @@ describe("DiffViewer decision buttons follow canReview", () => {
       />,
     );
     expect(overridden.getByTestId("reset-override")).toBeDefined();
+  });
+});
+
+// Every other write control of the viewer follows canReview too, and every way
+// of looking stays.
+describe("DiffViewer for a Read member", () => {
+  beforeEach(() => {
+    mockRun = { ...defaultMockData, diffThresholdOverride: 0.02 };
+    mockCheckpoints = { items: [stepFixture("cp-1", "unresolved")] };
+    resetReviewSpies();
+  });
+  afterEach(() => {
+    cleanup();
+    useUndoStore.setState({ stack: [] });
+  });
+  const viewer = (canReview: boolean) => (
+    <DiffViewer
+      runId={RUN_ID}
+      diffId="d1"
+      initialCheckpointId="cp-1"
+      canReview={canReview}
+    />
+  );
+
+  test("the toolbar has no region editor and the threshold is only shown", () => {
+    const r = render(viewer(false));
+    expect(r.queryByTestId("edit-regions-toggle")).toBeNull();
+    expect(r.queryByTestId("sensitivity-trigger")).toBeNull();
+    expect(r.getByTestId("sensitivity-value").textContent).toContain("2%");
+    // Looking is everyone's: modes, zoom, displacement and highlight.
+    for (const id of [
+      "zoom-in-button",
+      "zoom-out-button",
+      "zoom-reset-button",
+      "fullscreen-toggle",
+      "hide-displacement-toggle",
+      "highlight-toggle",
+    ]) {
+      expect(r.getByTestId(id), id).toBeDefined();
+    }
+    expect(r.getAllByRole("radio")).toHaveLength(5);
+  });
+
+  test("an editor left open on another project closes", () => {
+    // The store outlives the viewer: it was open where the viewer had Write.
+    useViewerStore.setState({ ignoreEditMode: "variation" });
+    render(viewer(false));
+    expect(useViewerStore.getState().ignoreEditMode).toBe("off");
+    cleanup();
+
+    useViewerStore.setState({ ignoreEditMode: "variation" });
+    render(viewer(true));
+    expect(useViewerStore.getState().ignoreEditMode).toBe("variation");
+  });
+
+  test("the server's answer decides, though the keyboard still has a stale Write", () => {
+    // Lowered to Read since the layout was loaded: the page knows first.
+    useUndoStore.setState({
+      stack: [{ actionId: "a1", label: "Approved home", runIds: ["r1"] }],
+    });
+    const r = render(viewer(false));
+    press("A");
+    press("R");
+    expect(reviewSpies.decide).not.toHaveBeenCalled();
+    expect(r.queryByTestId("shortcut-hint-undo")).toBeNull();
   });
 });
 
@@ -5328,8 +5401,8 @@ describe("DiffViewer: a step whose diff failed (spec 2026-10-23 §10)", () => {
     });
   });
 
-  test("a guest sees the state, with no way to retry", () => {
-    keyboard.role = "guest";
+  test("a Read member sees the state, with no way to retry", () => {
+    keyboard.projectRole = "read";
     const r = renderStep();
     expect(r.getByTestId("stage-diff-failed").textContent).toContain(REASON);
     expect(r.queryByRole("button", { name: "Retry diff" })).toBeNull();

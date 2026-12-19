@@ -10,8 +10,9 @@ sent as a `Bearer` token. It acts as the account that created it.
 
 ## You need
 
-- A Furan account with access to the project from
-  [step 2](create-project.md).
+- A Furan account that can upload to the project from
+  [step 2](create-project.md): an admin, or an editor with the **Write** or
+  **Owner** role on it.
 
 ## Steps
 
@@ -36,10 +37,12 @@ Then:
    again." and click **Close**.
 
 A token works on the project you bound it to (with **All my projects**, on
-the projects its account is a member of) until it expires. It can save the
-first baseline of a new test but never approves a change against an existing
-baseline, and it can't create tokens or use admin features: those need a
-signed-in session.
+the projects its account was added to) until it expires. It can do no more
+there than its account's
+[project role](../administration/roles-and-permissions.md#api-tokens) allows:
+with Read it can fetch results but not upload. It can save the first baseline
+of a new test but never approves a change against an existing baseline, and it
+can't create tokens or use admin features: those need a signed-in session.
 
 ## You should see
 
@@ -52,6 +55,11 @@ your first upload, **Last used** updates.
   recover it.
 - **Uploads fail with 401:** the token was copied incompletely or was
   deleted. Create a new one.
+- **SDK & CI can't be chosen:** your role on the project is Read, so a token
+  for it can only read. Ask an admin for Write.
+- **`403 insufficient_project_role`:** your role on the project is Read, so
+  your tokens can't upload there. Ask an admin for Write, or use a token from
+  an account that has it.
 
 ---
 

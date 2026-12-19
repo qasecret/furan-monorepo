@@ -13,6 +13,7 @@ import type { AppRouter } from "../src/trpc/v1/router.js";
 
 import { createTestApp, type TestApp } from "./helpers.js";
 import {
+  addOutsiderGuest,
   addReviewBuild,
   addReviewRun,
   cleanupReviewSeeds,
@@ -229,14 +230,18 @@ d("review.next", () => {
     expect(r.target?.buildId).toBe(s.buildId);
   });
 
-  // The brief named this "guest may read". The gate is `projectMember("read")`,
-  // and that middleware refuses a guest everywhere (like `runs.facets`,
-  // `builds.list`, ...): a guest has no project-scoped read at all.
-  test("a guest member is FORBIDDEN, like every project-scoped read", async () => {
+  test("a guest with a grant reads it", async () => {
     const s = await abc();
+    const r = await as(s.guest).review.next.query({ projectId: s.projectId });
+    expect(r.target?.buildId).toBe(s.buildId);
+  });
+
+  test("a guest without a grant is FORBIDDEN", async () => {
+    const s = await abc();
+    const guest = await addOutsiderGuest(h, s);
     expect(
       await refusedWith(
-        as(s.guest).review.next.query({ projectId: s.projectId }),
+        as(guest).review.next.query({ projectId: s.projectId }),
       ),
     ).toBe("FORBIDDEN");
   });

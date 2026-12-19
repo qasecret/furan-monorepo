@@ -213,9 +213,12 @@ In the dashboard:
 1. Navigate to **/admin/members** → **Create user** → role: `editor`. Set
    a temporary password and share it with your teammate.
 2. Navigate to **/admin/projects/&lt;projectId&gt;/members** → **Add
-   member** → enter the editor's email.
+   member** → enter the editor's email and pick a **Role in this project**
+   (Write to review and upload).
 
-Editors only see projects they are members of; admins see everything.
+Editors and guests only see projects they were added to; admins see
+everything. See
+[Roles and permissions](../administration/roles-and-permissions.md).
 
 ## 10. Mint a personal access token (PAT)
 
@@ -230,11 +233,12 @@ Switch to your editor (or stay as admin), then:
    dialog, and the database only stores the SHA-256 hash. There is no
    recovery flow; if you lose it, delete and mint a new one.
 
-Use this PAT as a `Bearer` token from any non-interactive client (CI, the
-SDK, curl scripts). It works only on the project you picked (or, with "All my
-projects", the projects you're a member of) until it expires. It can save the
-first baseline of a new test but never approves a change, and it can't manage
-tokens or call admin endpoints.
+Use this PAT as a `Bearer` token from any non-interactive client (CI, the SDK,
+curl scripts). It works only on the project you picked (or, with "All my
+projects", the projects you were added to) until it expires, and can do no
+more there than your own project role allows. It can save the first baseline
+of a new test but never approves a change, and it can't manage tokens or call
+admin endpoints.
 
 ## 11. First capture + first diff
 

@@ -10,6 +10,7 @@ import { useEffect, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { fake } from "./pixi-fake";
+import { TestProjectRole } from "./project-role";
 import { createBackend, TrpcBackend } from "./trpc-backend";
 
 const { pushMock } = vi.hoisted(() => ({ pushMock: vi.fn() }));
@@ -296,6 +297,7 @@ function setVisibility(state: "visible" | "hidden"): void {
 function Keyboard({ children }: { children?: ReactNode }) {
   return (
     <CommandRoleProvider role="editor">
+      <TestProjectRole role="write" />
       <CommandDispatcher />
       {children}
     </CommandRoleProvider>
@@ -1169,6 +1171,7 @@ describe("the command in the sheet and the palette", () => {
   test("the ? sheet lists Pause or swap flicker under the viewer's page, with F", () => {
     render(
       <CommandRoleProvider role="editor">
+        <TestProjectRole role="write" />
         <GlobalCommands />
         <Commands />
         <ShortcutsSheet />
@@ -1197,6 +1200,7 @@ describe("the command in the sheet and the palette", () => {
     useSingleKeyStore.setState({ on: false });
     render(
       <CommandRoleProvider role="editor">
+        <TestProjectRole role="write" />
         <Commands />
         <ShortcutsSheet />
       </CommandRoleProvider>,
@@ -1217,8 +1221,11 @@ describe("the command in the sheet and the palette", () => {
       return (
         <TrpcBackend backend={backend}>
           <CommandRoleProvider role="editor">
+            <TestProjectRole role="write" />
             <CurrentProjectProvider
-              initialProjects={[{ id: "p1", name: "Acme" }]}
+              initialProjects={[
+                { id: "p1", name: "Acme", viewerRole: "write" },
+              ]}
               initialDefaultProjectId="p1"
             >
               <GlobalCommands />

@@ -62,6 +62,8 @@ export default fp(async (app) => {
   });
 
   app.decorateRequest("auth", null);
+  // Set by requireProjectMember (hooks/require-project-member.ts).
+  app.decorateRequest("projectRole", null);
 
   app.decorate(
     "authenticate",

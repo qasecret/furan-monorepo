@@ -274,14 +274,14 @@ Gradle's `test` task ends the stage with a non-zero exit when any test fails, an
 Jenkins marks the stage, and the build, failed. What fails a test depends on how
 the test talks to Furan:
 
-| Outcome in the test                                                                 | Exception thrown by the SDK | Stage result |
-| ----------------------------------------------------------------------------------- | --------------------------- | ------------ |
-| `snapshotAndAwait` sees `passed`                                                    | none                        | pass         |
-| run is `unresolved`, `failed` or `aborted`                                          | `FuranAssertionException`   | **fail**     |
-| no baseline yet (`new`)                                                             | `FuranNoBaselineException`  | **fail**     |
-| no verdict within `FURAN_POLL_TIMEOUT_SECONDS` (default 60)                         | `FuranTimeoutException`     | **fail**     |
-| bad or missing config                                                               | `FuranConfigException`      | **fail**     |
-| API unreachable, or a `4xx`/`5xx` such as `401` (bad token) or `403` (not a member) | `FuranTransportException`   | **fail**     |
+| Outcome in the test                                                                            | Exception thrown by the SDK | Stage result |
+| ---------------------------------------------------------------------------------------------- | --------------------------- | ------------ |
+| `snapshotAndAwait` sees `passed`                                                               | none                        | pass         |
+| run is `unresolved`, `failed` or `aborted`                                                     | `FuranAssertionException`   | **fail**     |
+| no baseline yet (`new`)                                                                        | `FuranNoBaselineException`  | **fail**     |
+| no verdict within `FURAN_POLL_TIMEOUT_SECONDS` (default 60)                                    | `FuranTimeoutException`     | **fail**     |
+| bad or missing config                                                                          | `FuranConfigException`      | **fail**     |
+| API unreachable, or a `4xx`/`5xx` such as `401` (bad token) or `403` (no access, or only Read) | `FuranTransportException`   | **fail**     |
 
 Two things to know:
 
@@ -308,23 +308,24 @@ throwing, so you can assert in test code.
 
 ## 6. Troubleshooting
 
-| Symptom                                          | Likely cause                                                                                                                                                 |
-| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `FURAN_API_URL is required`                      | The `environment { }` block is missing, or the credential ID does not exist or is not visible to this job's folder                                           |
-| `401 invalid_token` / `401 token_expired`        | `furan-api-token` wrong, expired, or revoked at `/account/tokens`                                                                                            |
-| `403 not_a_project_member`                       | The token user is not a member of that project, or `furan-project-id` is wrong (a non-admin token cannot be a member of a missing project)                   |
-| `403 token_project_mismatch`                     | The token is bound to another project than `furan-project-id`                                                                                                |
-| `403 insufficient_scope`                         | A read-only token tried to upload: mint an **SDK & CI** token                                                                                                |
-| `Open Furan build` fails with `jq: parse error`  | `FURAN_API_URL` points at the dashboard: on the one-file install the api is under `/api`                                                                     |
-| `404 project_not_found`                          | An admin token with a `furan-project-id` that does not exist                                                                                                 |
-| `Open Furan build` fails with HTTP 400           | `ciBuildId`, `branchName` or `name` over 200 characters, or an empty value; check `BUILD_TAG` and the branch name                                            |
-| `400 invalid_body` on the first snapshot         | `FURAN_BUILD_ID` is not a Furan build UUID (a CI number or SHA was exported)                                                                                 |
-| Parallel stages land in separate builds          | `FURAN_BUILD_ID` was not exported before the `parallel` block, or the stages did not inherit `env.FURAN_BUILD_ID`                                            |
-| Every PR compares against `main`                 | `FURAN_PARENT_BRANCH` is empty: not a Multibranch PR build, so `CHANGE_TARGET` is unset                                                                      |
-| Baselines written to `main` from a feature build | `FURAN_BRANCH` is unset (defaults to `main`) or resolved to the wrong value                                                                                  |
-| Chrome fails to start                            | The agent has no Chrome; add `--no-sandbox --disable-dev-shm-usage` for container agents                                                                     |
-| `FuranNoBaselineException` on a first run        | Expected: approve the run in the dashboard, or set `FURAN_SAVE_NEW_TESTS=true`, the project's **Auto-approve feature branches**, or `FURAN_SOFT_ASSERT=true` |
-| Stage passes although screenshots differ         | The test uses `snapshot()` without `FURAN_FAIL_ON_DIFF=AfterEach`, see above                                                                                 |
+| Symptom                                          | Likely cause                                                                                                                                                                                                                                        |
+| ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FURAN_API_URL is required`                      | The `environment { }` block is missing, or the credential ID does not exist or is not visible to this job's folder                                                                                                                                  |
+| `401 invalid_token` / `401 token_expired`        | `furan-api-token` wrong, expired, or revoked at `/account/tokens`                                                                                                                                                                                   |
+| `403 not_a_project_member`                       | The token user was not added to that project, or `furan-project-id` is wrong. This includes admins: their **All my projects** token works only on projects they were added to                                                                       |
+| `403 insufficient_project_role`                  | The token user can view that project but not upload to it: their project role is Read, or they are a guest. Ask an admin for **Write**, or use a token from an account that has it ([roles](../administration/roles-and-permissions.md#api-tokens)) |
+| `403 token_project_mismatch`                     | The token is bound to another project than `furan-project-id`                                                                                                                                                                                       |
+| `403 insufficient_scope`                         | A read-only token tried to upload: mint an **SDK & CI** token                                                                                                                                                                                       |
+| `Open Furan build` fails with `jq: parse error`  | `FURAN_API_URL` points at the dashboard: on the one-file install the api is under `/api`                                                                                                                                                            |
+| `404 project_not_found`                          | A **Legacy** admin token with a `furan-project-id` that does not exist. Any other token gets one of the `403`s above                                                                                                                                |
+| `Open Furan build` fails with HTTP 400           | `ciBuildId`, `branchName` or `name` over 200 characters, or an empty value; check `BUILD_TAG` and the branch name                                                                                                                                   |
+| `400 invalid_body` on the first snapshot         | `FURAN_BUILD_ID` is not a Furan build UUID (a CI number or SHA was exported)                                                                                                                                                                        |
+| Parallel stages land in separate builds          | `FURAN_BUILD_ID` was not exported before the `parallel` block, or the stages did not inherit `env.FURAN_BUILD_ID`                                                                                                                                   |
+| Every PR compares against `main`                 | `FURAN_PARENT_BRANCH` is empty: not a Multibranch PR build, so `CHANGE_TARGET` is unset                                                                                                                                                             |
+| Baselines written to `main` from a feature build | `FURAN_BRANCH` is unset (defaults to `main`) or resolved to the wrong value                                                                                                                                                                         |
+| Chrome fails to start                            | The agent has no Chrome; add `--no-sandbox --disable-dev-shm-usage` for container agents                                                                                                                                                            |
+| `FuranNoBaselineException` on a first run        | Expected: approve the run in the dashboard, or set `FURAN_SAVE_NEW_TESTS=true`, the project's **Auto-approve feature branches**, or `FURAN_SOFT_ASSERT=true`                                                                                        |
+| Stage passes although screenshots differ         | The test uses `snapshot()` without `FURAN_FAIL_ON_DIFF=AfterEach`, see above                                                                                                                                                                        |
 
 ## See also
 

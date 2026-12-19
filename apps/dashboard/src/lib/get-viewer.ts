@@ -6,7 +6,7 @@ import type { ViewerRole } from "./roles";
 // Re-exported so existing `@/lib/get-viewer` importers keep working; the pure
 // helpers + type now live in `./roles` (no React/network deps).
 export type { ViewerRole } from "./roles";
-export { isAtLeastAdmin, isOwner, canReviewRole } from "./roles";
+export { isAtLeastAdmin, isOwner } from "./roles";
 
 /**
  * The current viewer: their user id and workspace role, request-`cache()`d so

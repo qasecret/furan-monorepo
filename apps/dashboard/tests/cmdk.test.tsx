@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { expectNamesChosenRow } from "./palette-names";
+import { TestProjectRole } from "./project-role";
 import { createBackend, TrpcBackend } from "./trpc-backend";
 
 const { pushMock, undoMock } = vi.hoisted(() => ({
@@ -38,10 +39,7 @@ vi.mock("@/lib/review/use-review-mutations", () => ({
   useReviewMutations: () => ({ undo: undoMock }),
 }));
 
-import {
-  CurrentProjectProvider,
-  type ProjectListItem,
-} from "@/app/(protected)/_components/current-project-provider";
+import { CurrentProjectProvider } from "@/app/(protected)/_components/current-project-provider";
 import { CommandPalette } from "@/components/cmdk/command-palette";
 import { usePaletteStore } from "@/components/cmdk/use-command-palette";
 import { useRailState } from "@/components/diff-viewer/rail-state";
@@ -60,9 +58,15 @@ import {
 } from "@/lib/commands/registry";
 import type { Command } from "@/lib/commands/types";
 import { useUndoStore } from "@/lib/review/use-undo-store";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole, ViewerRole } from "@/lib/roles";
 
-const PROJECTS: ProjectListItem[] = [
+/** A project as these tests name it; its role is the Shell's. */
+interface Project {
+  id: string;
+  name: string;
+}
+
+const PROJECTS: Project[] = [
   { id: "p1", name: "Acme" },
   { id: "p2", name: "Beta" },
 ];
@@ -75,22 +79,29 @@ const backend = createBackend();
 /** The protected layout's keyboard and palette, around a page. */
 function Shell({
   role = "editor",
+  projectRole = "owner",
   userId = "user-a",
   projects = PROJECTS,
   defaultProjectId = "p1",
   children,
 }: {
   role?: ViewerRole;
+  /** The viewer's role on every project here. */
+  projectRole?: ProjectRole;
   userId?: string;
-  projects?: ProjectListItem[];
+  projects?: Project[];
   defaultProjectId?: string | null;
   children?: ReactNode;
 }) {
   return (
     <TrpcBackend backend={backend}>
       <CommandRoleProvider role={role}>
+        <TestProjectRole role={projectRole} />
         <CurrentProjectProvider
-          initialProjects={projects}
+          initialProjects={projects.map((p) => ({
+            ...p,
+            viewerRole: projectRole,
+          }))}
           initialDefaultProjectId={defaultProjectId}
         >
           <GlobalCommands />
@@ -580,16 +591,16 @@ describe("CommandPalette", () => {
     expect(selected(palette)).not.toBe("Undo last review action");
   });
 
-  test("a guest never sees it", async () => {
-    // Even with an action on the stack: a guest cannot have made one in this
-    // session, and cannot take one back.
+  test("a Read member never sees it", async () => {
+    // Even with an action on the stack: someone lowered to Read since cannot
+    // take one back.
     act(() =>
       useUndoStore
         .getState()
         .push({ actionId: "a1", label: "Approved home", runIds: ["r1"] }),
     );
     render(
-      <Shell role="guest">
+      <Shell projectRole="read">
         <Viewer viewports={[]} onNextDiff={vi.fn()} />
       </Shell>,
     );
@@ -1254,7 +1265,7 @@ describe("CommandPalette", () => {
     ).toEqual([]);
   });
 
-  test("a guest sees no decision actions", async () => {
+  test("a Read member sees no decision actions, whatever their global role", async () => {
     const handlers: ShortcutOptions = {
       viewports: [],
       onApprove: vi.fn(),
@@ -1262,7 +1273,7 @@ describe("CommandPalette", () => {
       onNextDiff: vi.fn(),
     };
     render(
-      <Shell role="guest">
+      <Shell projectRole="read">
         <Viewer {...handlers} />
       </Shell>,
     );
@@ -1320,6 +1331,7 @@ describe("CommandPalette", () => {
       ["Go to", "Batches", "/inbox"],
       ["Go to", "Analytics", "/analytics"],
       ["Go to", "Settings", "/projects/p1/settings"],
+      ["Go to", "Variations", "/projects/p1/variations"],
       ["Go to", "Members", "/admin/members"],
       ["Go to", "Projects", "/admin/projects"],
       ["Go to", "Installations", "/admin/installations"],
@@ -1354,12 +1366,13 @@ describe("CommandPalette", () => {
     }
     cleanup();
 
-    // An editor: Batches and their project's settings. Without a current
+    // An editor: Batches and their project's pages. Without a current
     // project, Batches alone.
     render(<Shell role="editor" userId="" />);
     expect(labels(await openPalette(), "Go to")).toEqual([
       "Batches",
       "Settings",
+      "Variations",
       "Documentation",
     ]);
     cleanup();
@@ -1369,6 +1382,59 @@ describe("CommandPalette", () => {
       "Batches",
       "Documentation",
     ]);
+  });
+
+  test("Settings is listed for a project Owner only; Variations for every project role", async () => {
+    for (const projectRole of ["read", "write"] as const) {
+      render(<Shell role="editor" userId="" projectRole={projectRole} />);
+      expect(labels(await openPalette(), "Go to"), projectRole).toEqual([
+        "Batches",
+        "Variations",
+        "Documentation",
+      ]);
+      cleanup();
+      act(() => usePaletteStore.setState({ open: false }));
+    }
+    render(<Shell role="editor" userId="" projectRole="owner" />);
+    expect(labels(await openPalette(), "Go to")).toEqual([
+      "Batches",
+      "Settings",
+      "Variations",
+      "Documentation",
+    ]);
+  });
+
+  test("Variations opens the current project's page, and is not there without one", async () => {
+    render(<Shell role="guest" userId="" projectRole="read" />);
+    const palette = await openPalette();
+    fireEvent.click(
+      within(group(palette, "Go to")).getByRole("option", {
+        name: "Variations",
+      }),
+    );
+    expect(pushMock).toHaveBeenCalledWith("/projects/p1/variations");
+    cleanup();
+
+    for (const role of ["guest", "editor", "admin"] as const) {
+      act(() => usePaletteStore.setState({ open: false }));
+      render(<Shell role={role} userId="" defaultProjectId={null} />);
+      expect(labels(await openPalette(), "Go to"), role).not.toContain(
+        "Variations",
+      );
+      cleanup();
+    }
+  });
+
+  test("a Settings kept in Recent is dropped once the viewer is no longer its Owner", async () => {
+    localStorage.setItem(
+      RECENT_A,
+      JSON.stringify([{ id: "go.settings", label: "Settings" }]),
+    );
+    render(<Shell role="editor" projectRole="write" />);
+    const palette = await openPalette();
+    expect(
+      within(palette).queryAllByRole("option", { name: "Settings" }),
+    ).toEqual([]);
   });
 
   test("Preferences lists the enabled preference and help commands and runs one", async () => {

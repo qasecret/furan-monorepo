@@ -32,6 +32,7 @@ import {
 } from "./capturing-db.js";
 import { createTestApp, type TestApp } from "./helpers.js";
 import {
+  addOutsiderGuest,
   addProjectEditor,
   addReviewBuild,
   addReviewRun,
@@ -624,12 +625,12 @@ d("runs.getStep", () => {
       await expect(as(null).runs.getStep.query(input)).rejects.toMatchObject({
         data: { code: "UNAUTHORIZED" },
       });
-      for (const user of [s.outsider, s.guest]) {
+      for (const user of [s.outsider, await addOutsiderGuest(h, s)]) {
         await expect(as(user).runs.getStep.query(input)).rejects.toMatchObject({
           data: { code: "FORBIDDEN" },
         });
       }
-      for (const user of [s.editor, s.admin]) {
+      for (const user of [s.editor, s.admin, s.guest]) {
         const v = await as(user).runs.getStep.query(input);
         expect((v.step as { id: string }).id).toBe(s.shots.a!.id);
       }

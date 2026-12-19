@@ -9,6 +9,105 @@ Earlier app releases are listed under
 
 All images are cosign-signed, Trivy-scanned, and multi-arch (amd64 / arm64).
 
+## Unreleased
+
+Each person now has a role on each project: **Read**, **Write** or **Owner**.
+Read [Upgrading](#upgrading) before you pull: an example `JWT_SECRET` now stops
+the API from starting, guests can see the projects they are assigned to, and
+editors can no longer change project settings.
+
+### Upgrading
+
+**Before you upgrade**
+
+1. **Check `JWT_SECRET` in your `.env`.** If it still starts with `change-me`,
+   the API will not start. Replace it with the output of
+   `openssl rand -hex 32`; everyone then has to sign in again. The example
+   value is public, so someone could have forged a sign-in: also do the checks
+   under "`JWT_SECRET` must be replaced" in
+   [First-install troubleshooting](docs/troubleshooting/first-install.md),
+   which include API tokens. `deploy.sh` generates its own value and the
+   one-file install has a different default, so neither is stopped by this.
+2. **List the guests who are assigned to a project.** They could see nothing
+   until now. After the upgrade they can view every project in this list, and
+   so can any API token they created:
+
+   ```sql
+   SELECT u.email, p.name AS project
+   FROM project_members pm JOIN users u ON u.id = pm.user_id JOIN projects p ON p.id = pm.project_id
+   WHERE u.role = 'guest' ORDER BY 1, 2;
+   ```
+
+   Run it in the install's database, for example
+   `docker compose -f furan-compose.yml exec postgres psql -U furan -d furan`
+   on the one-file install. **To keep a guest out of a project, remove them
+   from it:** **Admin → Projects**, open the project, then **Remove**.
+
+3. **Note which editors change project settings.** They lose that with the
+   upgrade.
+4. Back up as usual. From v1.1.35, the upgrade applies one migration (0048).
+
+**After you upgrade**
+
+Guests have Read on the projects they were added to. If you make a guest an
+editor, they still have Read until you choose another role for them. Everyone
+else who was added to a project has Write there, so reviewing and CI uploads
+keep working.
+
+- **Editors need the project Owner role to change project settings or auto
+  rules; admins still can.** Give it under **Admin → Projects**: open the
+  project and change their **Project role** to Owner.
+- **Until Auto Rules appear in project settings, project Owners who are not
+  admins have no page for them.** The same goes for the project's members. An
+  admin makes those changes for them.
+- **Give each guest with two or more projects a Default project:** open
+  **Admin → Members**, click **Projects** in their row, pick one, then
+  **Save**. Without one they only see "No project assigned".
+- People with Write can still merge baselines, but no longer reach it through
+  project Settings. Press ⌘K / Ctrl+K and choose **Variations**.
+
+**If you go back to v1.1.35**
+
+Migration 0048 can stay in the database: v1.1.35 runs with it. But v1.1.35
+ignores project roles:
+
+- **Everyone who was added to a project, guests aside, can review, upload and
+  change its settings again, including people you set to Read.** Remove those
+  people from the project before you go back: **Admin → Projects**, open the
+  project, then **Remove**.
+- Guests can't open any project again.
+
+### Security
+
+- The API refuses to start while `JWT_SECRET` is the public example value from
+  `.env.example`. On such an install, anyone who knew an admin's user ID could
+  forge a session as that admin.
+- An upload from SDK 1.0.x whose build is missing or belongs to another
+  project now gets `400 invalid_build`. Before, it could add a run to another
+  project's build.
+
+### Changed
+
+- **Project roles.** Read can view a project. Write can also review changes
+  and upload. Owner can also change the project's settings, auto rules and
+  members. Admins and global owners keep full access to every project. See
+  [Roles and permissions](docs/administration/roles-and-permissions.md).
+- **Guests can view.** A guest sees the projects they are assigned to, and
+  never has more than Read. Before, a guest could not open any project.
+- Admins choose the role when they add someone under **Admin → Projects** or
+  **Admin → Members → Projects**, and can change it there later.
+- An API token can do no more on a project than the person who created it.
+  One whose creator has Read there gets `403 insufficient_project_role` when
+  it uploads.
+
+### Fixed
+
+- A first install starts with `FURAN_BOOTSTRAP_ADMIN_EMAIL` and
+  `FURAN_BOOTSTRAP_ADMIN_PASSWORD` left empty or removed. Create the first
+  admin with the `seed-admin` CLI.
+- Upgrading the one-file install no longer leaves every page on
+  `502 Bad Gateway`. Download `furan-compose.yml` again to get the fix.
+
 ## v1.1.35 — 2026-11-03
 
 Fixes from an end-to-end run of the documentation against a real install: a

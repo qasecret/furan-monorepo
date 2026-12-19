@@ -39,7 +39,9 @@ export const CAPABILITIES: Capability[] = [
   // rbac
   { id: "rbac.owner_all_gates", area: "rbac", label: "owner passes admin gates" },
   { id: "rbac.editor_scoped", area: "rbac", label: "editor blocked from admin, allowed on member project" },
-  { id: "rbac.guest_rejected", area: "rbac", label: "guest rejected" },
+  { id: "rbac.guest_rejected", area: "rbac", label: "guest rejected from admin gates" },
+  { id: "rbac.guest_read_only", area: "rbac", label: "guest views a project they are on; a write is refused (insufficient_project_role)" },
+  { id: "rbac.guest_no_grant", area: "rbac", label: "guest has no access to a project they are not on (not_a_project_member)" },
   { id: "rbac.jwt_and_pat", area: "rbac", label: "JWT + PAT both authenticate" },
   { id: "rbac.deactivation", area: "rbac", label: "deactivation effective next request" },
   { id: "rbac.sod", area: "rbac", label: "last_owner / last_admin / owner_protected" },

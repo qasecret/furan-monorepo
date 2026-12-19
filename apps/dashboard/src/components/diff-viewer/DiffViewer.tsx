@@ -110,10 +110,11 @@ interface Props {
    */
   view?: ViewerMode | null;
   /**
-   * The viewer may decide: the server's answer for the request's role
-   * (R14), so the first paint already has, or has not, the decision
-   * buttons. False: the step and its decision read-only, with no Approve,
-   * Reject, Mark as Bug, group approval, undo or override.
+   * The viewer has Write on the project: the server's answer (R14), so the
+   * first paint already has, or has not, the decision buttons. False: the
+   * step and its decision read-only, with no Approve, Reject, Mark as Bug,
+   * group approval, undo or override, the run's comment and threshold only
+   * shown, and no ignore-region editor.
    */
   canReview: boolean;
   /**
@@ -497,6 +498,14 @@ export function DiffViewer({
     },
     [setSelectedIgnoreId, deleteSelected],
   );
+  // The editor's store outlives the viewer: left open on a project where the
+  // viewer has Write, it must not be open here, where its keys and its Done
+  // button are gone.
+  const editorLeftOpen = useViewerStore((s) => s.ignoreEditMode !== "off");
+  const setIgnoreEditMode = useViewerStore((s) => s.setIgnoreEditMode);
+  useLayoutEffect(() => {
+    if (!canReview && editorLeftOpen) setIgnoreEditMode("off");
+  }, [canReview, editorLeftOpen, setIgnoreEditMode]);
   const elementMapKey = candidateScreenshot?.elementMapKey ?? null;
   // Load the element map eagerly whenever a sidecar exists for the
   // candidate. Previously gated on `ignoreEditMode !== "off"`, but the
@@ -698,8 +707,10 @@ export function DiffViewer({
   useDiffViewerShortcuts({
     viewports: uniqueViewports,
     projectId: data?.projectId ?? "",
-    onApprove: keysOn ? review.approve : undefined,
-    onReject: keysOn ? review.reject : undefined,
+    // Gated here too, not only by the commands' `allowed`: withheld, a key
+    // has nothing to call.
+    onApprove: canReview && keysOn ? review.approve : undefined,
+    onReject: canReview && keysOn ? review.reject : undefined,
     onRetryDiff: keysOn && !retryingHere ? retryFailedDiff : undefined,
     onNextDiff: stepper.next,
     onPrevDiff: stepper.prev,
@@ -882,16 +893,23 @@ export function DiffViewer({
           backHref={backHref}
           nav={headerNav}
           loop={headerLoop}
+          // Read-only, a step still waiting for a decision has nothing to put
+          // there: no slot, so no divider in front of an empty one.
           rightActions={
-            <ApprovalBar
-              runId={runId}
-              checkpointId={activeCheckpointId}
-              actions={review}
-              diffRegions={regions}
-              inline
-              showStatus={false}
-              canReview={canReview}
-            />
+            canReview ||
+            review.statusOverride ||
+            review.view === "decided" ||
+            review.view === "machine-passed" ? (
+              <ApprovalBar
+                runId={runId}
+                checkpointId={activeCheckpointId}
+                actions={review}
+                diffRegions={regions}
+                inline
+                showStatus={false}
+                canReview={canReview}
+              />
+            ) : null
           }
         />
         {/* Group-approval callout — inline ApprovalBar defers it here so it
@@ -965,6 +983,7 @@ export function DiffViewer({
                 hasElementMap={!!elementMap}
                 stepper={stepper}
                 hasBaseline={hasBaseline}
+                canReview={canReview}
               />
             </div>
             {showMetaStrip && (
@@ -1092,6 +1111,7 @@ export function DiffViewer({
                   testVariationId={stepRow?.testVariationId ?? null}
                   currentBaselineKey={data.baselineName ?? null}
                   runId={runId}
+                  canReview={canReview}
                 />
               </InfoRail>
               {/* Keyboard hint bar (reference TestStep): floats over the
@@ -1102,7 +1122,7 @@ export function DiffViewer({
                 show={{
                   "viewer.nextPending": loopOn,
                   "viewer.prevPending": loopOn,
-                  "review.undo": undoCount > 0,
+                  "review.undo": canReview && undoCount > 0,
                 }}
               />
             </div>

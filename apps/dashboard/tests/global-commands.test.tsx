@@ -29,6 +29,7 @@ vi.mock("tinykeys", async (importOriginal) => {
   return { ...actual, tinykeys: vi.fn(actual.tinykeys) };
 });
 
+import { TestProjectRole } from "./project-role";
 import { createBackend, TrpcBackend } from "./trpc-backend";
 
 import { CurrentProjectProvider } from "@/app/(protected)/_components/current-project-provider";
@@ -58,7 +59,7 @@ import {
 } from "@/lib/commands/registry";
 import { useReviewAnnouncer } from "@/lib/review/review-announcer";
 import { useUndoStore } from "@/lib/review/use-undo-store";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole, ViewerRole } from "@/lib/roles";
 
 // next-themes reads the OS scheme through matchMedia, which jsdom lacks.
 function stubMatchMedia() {
@@ -76,13 +77,16 @@ function stubMatchMedia() {
 /** The protected layout's keyboard part, with whatever the test adds. */
 function Layout({
   role = "editor",
+  projectRole = "write",
   children,
 }: {
   role?: ViewerRole;
+  projectRole?: ProjectRole | null;
   children?: ReactNode;
 }) {
   return (
     <CommandRoleProvider role={role}>
+      <TestProjectRole role={projectRole} />
       <GlobalCommands />
       <CommandDispatcher />
       {children}
@@ -416,23 +420,33 @@ describe("GlobalCommands", () => {
     expect(undoMock).toHaveBeenCalledTimes(1);
   });
 
-  it("a guest has no ⌘Z binding and no undo row", () => {
-    // R9: undo takes back a review decision, which a guest cannot make.
+  it("a Read member has no ⌘Z binding and no undo row, nor has anyone before their project role is known", () => {
+    // R9: undo takes back a review decision. Someone lowered to Read since
+    // they decided may not take it back, though the server's undo info (who
+    // decided) alone would still offer it.
     haveSomethingToUndo();
-    render(<Layout role="guest" />);
-    expect(find("review.undo")).toBeUndefined();
-    const bound = boundKeys();
-    expect(bound).not.toContain("$mod+z");
-    expect(bound).toContain("$mod+k");
-    const e = press("z", { ctrlKey: true });
-    expect(undoMock).not.toHaveBeenCalled();
-    expect(e.defaultPrevented).toBe(false);
-    cleanup();
+    for (const [role, projectRole] of [
+      ["guest", "read"],
+      ["editor", "read"],
+      ["editor", null],
+      ["admin", null],
+    ] as const) {
+      const who = `${role} / ${projectRole}`;
+      render(<Layout role={role} projectRole={projectRole} />);
+      expect(find("review.undo"), who).toBeUndefined();
+      const bound = boundKeys();
+      expect(bound, who).not.toContain("$mod+z");
+      expect(bound, who).toContain("$mod+k");
+      const e = press("z", { ctrlKey: true });
+      expect(undoMock, who).not.toHaveBeenCalled();
+      expect(e.defaultPrevented, who).toBe(false);
+      cleanup();
+    }
 
-    // Every role that reviews has it.
-    for (const role of ["editor", "admin", "owner"] as const) {
-      render(<Layout role={role} />);
-      expect(find("review.undo"), role).toBeDefined();
+    // Every project role that reviews has it.
+    for (const projectRole of ["write", "owner"] as const) {
+      render(<Layout role="editor" projectRole={projectRole} />);
+      expect(find("review.undo"), projectRole).toBeDefined();
       cleanup();
     }
   });

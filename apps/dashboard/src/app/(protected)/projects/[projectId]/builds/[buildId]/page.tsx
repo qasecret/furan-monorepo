@@ -3,12 +3,13 @@ import { notFound, redirect } from "next/navigation";
 
 import { BatchPage } from "./_components/batch-page";
 
+import { PageProjectRole } from "@/app/(protected)/_components/command-project-role";
 import { Card } from "@/components/ui/card";
 import { getProject } from "@/lib/get-project";
-import { canReviewRole, getViewerRole } from "@/lib/get-viewer";
 // The pure module, never the `review-url` barrel: this is a server component,
 // and the barrel also re-exports the client hook.
 import { parseReviewContext } from "@/lib/review-context";
+import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Build details" };
 export const dynamic = "force-dynamic";
@@ -38,25 +39,31 @@ export default async function BuildDetailPage({
   if (project.status === 404) notFound();
   if (project.status === 403 || !project.data) {
     return (
-      <Card>
-        <h1 className="text-xl font-semibold text-fg">
-          403 — not a project member
-        </h1>
-        <p className="text-sm text-fg-secondary">
-          You need to be added to this project to view its builds.
-        </p>
-      </Card>
+      <>
+        <PageProjectRole role={null} />
+        <Card>
+          <h1 className="text-xl font-semibold text-fg">
+            403 — not a project member
+          </h1>
+          <p className="text-sm text-fg-secondary">
+            You need to be added to this project to view its builds.
+          </p>
+        </Card>
+      </>
     );
   }
 
-  const canReview = canReviewRole(await getViewerRole());
+  const canReview = can(project.data.viewerRole, "project:write");
 
   return (
-    <BatchPage
-      projectId={projectId}
-      buildId={buildId}
-      canReview={canReview}
-      context={context}
-    />
+    <>
+      <PageProjectRole role={project.data.viewerRole} />
+      <BatchPage
+        projectId={projectId}
+        buildId={buildId}
+        canReview={canReview}
+        context={context}
+      />
+    </>
   );
 }

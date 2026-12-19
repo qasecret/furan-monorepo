@@ -1,19 +1,19 @@
 import type { RedisLike } from "./user-auth-cache.js";
 
 /**
- * Optional cache for the set of project ids a user belongs to. The storage
- * proxy (`GET /api/v1/storage/:key`) authorizes every image fetch against this
- * set, and the diff viewer fetches many images per page — without a cache each
- * fetch re-runs the identical `project_members` lookup. The set is stable per
- * user between membership changes, so a short TTL eliminates the N round-trips.
+ * Optional cache for the set of project ids a user has a grant on, direct or
+ * through a group (`listProjectGrants`). The storage proxy
+ * (`GET /api/v1/storage/:key`) authorizes every image fetch against this set,
+ * and the diff viewer fetches many images per page — without a cache each fetch
+ * re-runs the identical grants lookup. The set is stable per user between grant
+ * changes, so a short TTL eliminates the N round-trips. It holds ids only: the
+ * proxy needs read access, which every role gives.
  *
  * Absent (tests, or a deploy without it wired) → callers fall through to a
- * direct DB read, so behavior is unchanged. There is deliberately no explicit
- * invalidation on membership mutation: the TTL is short enough that a
- * newly-added / removed member self-heals within it, and the guarded content
- * is content-addressed (unguessable sha256 keys), so the bounded window is not
- * a meaningful cross-tenant exposure. Keep the TTL short if that calculus
- * changes.
+ * direct DB read, so behavior is unchanged. A change to one user's direct
+ * grants clears that user's entry (`del`, best-effort). Anything else, such as
+ * a missed `del`, self-heals within the TTL: that is how long someone can still
+ * be served images of a project they just lost, so keep it short.
  */
 export interface MemberProjectsCache {
   get(userId: string): Promise<string[] | null>;

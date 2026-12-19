@@ -46,6 +46,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { browserEnv } from "@/lib/env";
+import { can } from "@/lib/roles";
 
 /** The project choice that leaves the token unbound. */
 const ALL_PROJECTS = "all";
@@ -54,7 +55,8 @@ const NO_EXPIRY = "never";
 
 const schema = z.object({
   label: z.string().min(1, "Label is required").max(80, "Label too long"),
-  scope: z.enum(["sdk", "read"]),
+  // Null until the user picks one: the project decides (see `scope` below).
+  scope: z.enum(["sdk", "read"]).nullable(),
   projectId: z.string().min(1),
   lifetime: z.string().min(1),
 });
@@ -81,9 +83,9 @@ interface CreateTokenDialogProps {
  * Two-phase dialog for creating an API token.
  *
  * Phase 1: user types a label and picks what the token may do (ADR-064 step
- *   B): its scope (`sdk` by default), a project (the first one preselected;
- *   "All my projects" leaves it unbound) and a lifetime (the operator's
- *   default) → POST /account/tokens.
+ *   B): its scope (`sdk` by default, `read` where the user can't upload), a
+ *   project (the first one preselected; "All my projects" leaves it unbound)
+ *   and a lifetime (the operator's default) → POST /account/tokens.
  * Phase 2: shows the raw `furan_pat_*` value EXACTLY ONCE, with copy-to-
  *   clipboard. Dismissal is gated by an "I've stored this token securely"
  *   checkbox. While in phase 2, the dialog refuses to close via overlay /
@@ -109,12 +111,25 @@ export function CreateTokenDialog({
     resolver: zodResolver(schema),
     defaultValues: {
       label: "",
-      scope: "sdk",
+      scope: null,
       projectId: projects[0]?.id ?? ALL_PROJECTS,
       lifetime: String(policy.defaultLifetimeDays),
     },
   });
   const rawToken = created?.token ?? null;
+
+  const canUploadTo = (p: ProjectOption) => can(p.viewerRole, "project:write");
+  const projectId = form.watch("projectId");
+  const project = projects.find((p) => p.id === projectId);
+  // The API refuses an `sdk` token bound to a project its owner can't write
+  // to, so there it is `read`, whatever was picked for another project.
+  const readOnlyProject = project && !canUploadTo(project) ? project : null;
+  // Unbound, the API takes either; `sdk` unless there is nowhere to upload.
+  const defaultScope =
+    projects.length === 0 || projects.some(canUploadTo) ? "sdk" : "read";
+  const scope = readOnlyProject
+    ? "read"
+    : (form.watch("scope") ?? defaultScope);
 
   const resetAll = (): void => {
     setCreated(null);
@@ -140,7 +155,7 @@ export function CreateTokenDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           label: values.label,
-          scopes: [values.scope],
+          scopes: [scope],
           projectId:
             values.projectId === ALL_PROJECTS ? null : values.projectId,
           expiresInDays:
@@ -165,7 +180,7 @@ export function CreateTokenDialog({
     }
     setCreated({
       token: data.token,
-      scopes: data.scopes ?? [values.scope],
+      scopes: data.scopes ?? [scope],
       projectId: data.projectId ?? null,
       expiresAt: data.expiresAt ?? null,
     });
@@ -244,17 +259,17 @@ export function CreateTokenDialog({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Access</FormLabel>
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                      >
+                      <Select value={scope} onValueChange={field.onChange}>
                         <FormControl>
                           <SelectTrigger data-testid="scope-trigger">
                             <SelectValue />
                           </SelectTrigger>
                         </FormControl>
                         <SelectContent>
-                          <SelectItem value="sdk">
+                          <SelectItem
+                            value="sdk"
+                            disabled={readOnlyProject !== null}
+                          >
                             SDK &amp; CI: upload runs and read results
                           </SelectItem>
                           <SelectItem value="read">
@@ -262,9 +277,10 @@ export function CreateTokenDialog({
                           </SelectItem>
                         </SelectContent>
                       </Select>
-                      <FormDescription>
-                        An SDK token can save the first baseline of a new test,
-                        but never approves a change; that stays with a reviewer.
+                      <FormDescription className="break-words">
+                        {readOnlyProject
+                          ? `You can only view ${readOnlyProject.name}, so a token for it can only read. Uploading needs Write on the project.`
+                          : "An SDK token can save the first baseline of a new test, but never approves a change; that stays with a reviewer."}
                       </FormDescription>
                     </FormItem>
                   )}

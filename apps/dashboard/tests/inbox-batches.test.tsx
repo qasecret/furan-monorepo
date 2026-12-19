@@ -12,6 +12,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const routerMock = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const urlState = vi.hoisted(() => ({ search: "" }));
+/** The viewer's role on the current project. */
+const session = vi.hoisted(() => ({ projectRole: "write" as string | null }));
 vi.mock("next/navigation", () => ({
   useRouter: () => routerMock,
   usePathname: () => "/inbox",
@@ -36,6 +38,7 @@ vi.mock("@/app/(protected)/_components/current-project-provider", () => ({
     currentProject: null,
     projects: [],
   }),
+  useProjectRole: () => session.projectRole,
 }));
 
 const listMock = vi.fn();
@@ -70,6 +73,8 @@ vi.mock("@/lib/trpc", () => ({
   },
 }));
 
+import { TestProjectRole } from "./project-role";
+
 import {
   BATCHES_LIST,
   BATCHES_LIST_ATTR,
@@ -89,7 +94,7 @@ import {
   useCommandRegistry,
 } from "@/lib/commands/registry";
 import { parseReviewContext, type ReviewContext } from "@/lib/review-context";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole } from "@/lib/roles";
 
 const ctxOf = (search = ""): ReviewContext => {
   urlState.search = search;
@@ -188,6 +193,7 @@ beforeEach(() => {
   invalidate.pendingCount.mockReset();
   for (const fn of Object.values(toastMock)) fn.mockReset();
   urlState.search = "";
+  session.projectRole = "write";
   useCommandRegistry.setState({ entries: [], role: "guest" });
   useSingleKeyStore.setState({ on: true });
   usePaletteStore.setState({ open: false });
@@ -985,6 +991,36 @@ describe("Batches: the server page", () => {
   });
 });
 
+describe("Batches: what a Read member sees", () => {
+  test("Start reviewing is hidden below Write, and until the project role is known", () => {
+    for (const projectRole of ["read", null]) {
+      session.projectRole = projectRole;
+      render(<InboxPage context={ctxOf("branch=main")} />);
+      expect(
+        screen.queryByTestId("inbox-start-reviewing"),
+        `${projectRole}`,
+      ).toBeNull();
+      // The list, its filters and Refresh stay, and the rows open.
+      expect(screen.getByTestId("inbox-batch-row-b1")).toBeDefined();
+      expect(screen.getByRole("button", { name: "Refresh" })).toBeDefined();
+      expect(screen.getByRole("button", { name: "All" })).toBeDefined();
+      // Its count is not asked for either: nothing shows it.
+      expect(filteredCall().enabled).toBe(false);
+      cleanup();
+    }
+    for (const projectRole of ["write", "owner"]) {
+      session.projectRole = projectRole;
+      render(<InboxPage context={ctxOf("branch=main")} />);
+      expect(
+        screen.getByTestId("inbox-start-reviewing"),
+        projectRole,
+      ).toBeDefined();
+      expect(filteredCall().enabled).toBe(true);
+      cleanup();
+    }
+  });
+});
+
 describe("Batches: keyboard review (spec §4.2)", () => {
   const target = { buildId: "b1", runId: "r1", checkpointId: "c1" };
   const three = () => [
@@ -996,18 +1032,20 @@ describe("Batches: keyboard review (spec §4.2)", () => {
   /** The protected layout's keyboard parts around the page. */
   function Keyboard({
     context,
-    role = "editor",
+    projectRole = "write",
   }: {
     context: ReviewContext;
-    role?: ViewerRole;
+    projectRole?: ProjectRole | null;
   }) {
+    session.projectRole = projectRole;
     return (
-      <CommandRoleProvider role={role}>
+      <CommandRoleProvider role="editor">
+        <TestProjectRole role={projectRole} />
         <GlobalCommands />
         <CommandDispatcher />
         <InboxPage context={context} />
         <ShortcutsSheet />
-        <CommandPalette userRole={role} userId="u1" />
+        <CommandPalette userRole="editor" userId="u1" />
       </CommandRoleProvider>
     );
   }
@@ -1435,15 +1473,13 @@ describe("Batches: keyboard review (spec §4.2)", () => {
     expect(fetchNext).not.toHaveBeenCalled();
   });
 
-  test("a guest has no Start reviewing key, palette action or sheet row", async () => {
-    // review.next refuses a guest, so all three would only fail.
+  test("a Read member has no Start reviewing key, palette action or sheet row", async () => {
     serve({ main: result(three()), pending: 3 });
-    render(<Keyboard context={ctxOf()} role="guest" />);
+    render(<Keyboard context={ctxOf()} projectRole="read" />);
 
     expect(press("s").defaultPrevented).toBe(false);
     expect(fetchNext).not.toHaveBeenCalled();
-    expect(startButton().getAttribute("aria-keyshortcuts")).toBeNull();
-    expect(startButton().getAttribute("title")).toBeNull();
+    expect(screen.queryByTestId("inbox-start-reviewing")).toBeNull();
 
     const palette = await openPalette();
     expect(actions(palette)).not.toContain("Start reviewing");

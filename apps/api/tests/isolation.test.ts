@@ -18,6 +18,8 @@ describe("project-isolation matrix", () => {
   let aliceJwt: string;
   let bobJwt: string;
   let guestJwt: string;
+  /** A guest with a grant on project A. */
+  let guestOfAJwt: string;
   let aliceId: string;
   let bobId: string;
   let projectAId: string;
@@ -59,11 +61,13 @@ describe("project-isolation matrix", () => {
     aliceId = await seedUser("alice@t.example", "editor");
     bobId = await seedUser("bob@t.example", "editor");
     const guestId = await seedUser("guest@t.example", "guest");
+    const guestOfAId = await seedUser("guest-a@t.example", "guest");
 
     adminJwt = h.app.jwt.sign({ sub: adminId, role: "admin" });
     aliceJwt = h.app.jwt.sign({ sub: aliceId, role: "editor" });
     bobJwt = h.app.jwt.sign({ sub: bobId, role: "editor" });
     guestJwt = h.app.jwt.sign({ sub: guestId, role: "guest" });
+    guestOfAJwt = h.app.jwt.sign({ sub: guestOfAId, role: "guest" });
 
     const [pA] = await h.db
       .insert(projects)
@@ -79,6 +83,9 @@ describe("project-isolation matrix", () => {
     await h.db
       .insert(projectMembers)
       .values({ userId: aliceId, projectId: projectAId });
+    await h.db
+      .insert(projectMembers)
+      .values({ userId: guestOfAId, projectId: projectAId });
     await h.db
       .insert(projectMembers)
       .values({ userId: bobId, projectId: projectBId });
@@ -120,13 +127,43 @@ describe("project-isolation matrix", () => {
     expect(res.statusCode).toBe(403);
   });
 
-  test("4. GET /projects/:idA as guest -> 403", async () => {
+  test("4. GET /projects/:idA as guest without a grant -> 403", async () => {
     const res = await h.app.inject({
       method: "GET",
       url: `/projects/${projectAId}`,
       headers: auth(guestJwt),
     });
     expect(res.statusCode).toBe(403);
+    expect(res.json()).toMatchObject({ code: "not_a_project_member" });
+  });
+
+  test("4b. guest with a grant on A: GET A -> 200, POST a build -> 403 and none made, GET B -> 403", async () => {
+    const read = await h.app.inject({
+      method: "GET",
+      url: `/projects/${projectAId}`,
+      headers: auth(guestOfAJwt),
+    });
+    expect(read.statusCode).toBe(200);
+
+    const write = await h.app.inject({
+      method: "POST",
+      url: `/projects/${projectAId}/builds`,
+      headers: auth(guestOfAJwt),
+      payload: { branchName: "feat/x" },
+    });
+    expect(write.statusCode).toBe(403);
+    expect(write.json()).toMatchObject({ code: "insufficient_project_role" });
+    expect(
+      await h.db.select().from(builds).where(eq(builds.projectId, projectAId)),
+    ).toHaveLength(1);
+
+    const other = await h.app.inject({
+      method: "GET",
+      url: `/projects/${projectBId}`,
+      headers: auth(guestOfAJwt),
+    });
+    expect(other.statusCode).toBe(403);
+    expect(other.json()).toMatchObject({ code: "not_a_project_member" });
   });
 
   test("5. GET /projects/:idA unauthenticated -> 401", async () => {
@@ -159,7 +196,7 @@ describe("project-isolation matrix", () => {
     expect(list[0]!.id).toBe(projectAId);
   });
 
-  test("8. GET /projects as guest -> []", async () => {
+  test("8. GET /projects as guest without a grant -> []", async () => {
     const res = await h.app.inject({
       method: "GET",
       url: "/projects",

@@ -7,6 +7,7 @@ import {
   checkpointDecisions,
   diffRegions,
   eq,
+  groups,
   inArray,
   projectMembers,
   projects,
@@ -23,7 +24,7 @@ import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { hashPassword } from "../src/lib/password.js";
 import type { AppRouter } from "../src/trpc/v1/router.js";
 
-import { createTestApp, type TestApp } from "./helpers.js";
+import { createTestApp, grantThroughGroup, type TestApp } from "./helpers.js";
 
 const d = !process.env.DATABASE_URL ? describe.skip : describe;
 
@@ -250,6 +251,78 @@ d("trpc inbox.list", () => {
     expect(result.items).toHaveLength(0);
     expect(result.nextCursor).toBeNull();
   });
+
+  test.each(["guest", "editor"] as const)(
+    "shows a %s only granted projects, direct and through a group",
+    async (role) => {
+      await wipe();
+      const [user] = await h.db
+        .insert(users)
+        .values({
+          email: `inbox-granted-${role}@t.example`,
+          hashedPassword: "x",
+          firstName: "In",
+          lastName: role,
+          role,
+          isActive: true,
+        })
+        .returning();
+      const made = await h.db
+        .insert(projects)
+        .values([
+          { name: "inbox-direct" },
+          { name: "inbox-group" },
+          { name: "inbox-other" },
+        ])
+        .returning();
+      const idOf = (name: string) => made.find((p) => p.name === name)!.id;
+      for (const project of made) {
+        const [build] = await h.db
+          .insert(builds)
+          .values({ projectId: project.id, branchName: "main" })
+          .returning();
+        await h.db.insert(testRuns).values({
+          projectId: project.id,
+          buildId: build!.id,
+          name: `run-of-${project.name}`,
+          branchName: "main",
+          status: "unresolved",
+        });
+      }
+      await h.db.insert(projectMembers).values({
+        userId: user!.id,
+        projectId: idOf("inbox-direct"),
+        role: "read",
+      });
+      const groupId = await grantThroughGroup(h.db, {
+        userId: user!.id,
+        projectId: idOf("inbox-group"),
+        role: "read",
+      });
+
+      try {
+        const caller = makeClient(h.app.jwt.sign({ sub: user!.id, role }));
+        for (const group of [null, "similarity"] as const) {
+          const { items } = await caller.inbox.list.query({ group });
+          expect(items.map((i) => i.projectName).sort()).toEqual([
+            "inbox-direct",
+            "inbox-group",
+          ]);
+        }
+        expect(await caller.inbox.count.query({})).toEqual({ total: 2 });
+
+        // Asking for a project by id gives no way around the grant.
+        const projectIds = [idOf("inbox-other")];
+        const asked = await caller.inbox.list.query({ projectIds });
+        expect(asked.items).toEqual([]);
+        expect(await caller.inbox.count.query({ projectIds })).toEqual({
+          total: 0,
+        });
+      } finally {
+        await h.db.delete(groups).where(eq(groups.id, groupId));
+      }
+    },
+  );
 
   test("admin sees runs across all projects regardless of membership", async () => {
     await wipe();

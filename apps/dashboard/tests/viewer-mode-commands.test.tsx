@@ -19,6 +19,7 @@ import {
 } from "vitest";
 
 import { fake } from "./pixi-fake";
+import { TestProjectRole } from "./project-role";
 import { createBackend, TrpcBackend } from "./trpc-backend";
 
 // The URL the viewer is on, and its router.
@@ -82,7 +83,7 @@ import {
   resolveCommands,
   useCommandRegistry,
 } from "@/lib/commands/registry";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole } from "@/lib/roles";
 
 /**
  * Task 12 (spec §4.1, §4.4, §8): the five comparison modes on 1–5, `o` and
@@ -176,7 +177,12 @@ function Viewer({
   const shown = useMemo(() => images(hasBaseline), [hasBaseline, step]);
   return (
     <ViewerModeProvider value={value}>
-      <ViewerToolbar runId="r1" checkpointId={step} hasBaseline={hasBaseline} />
+      <ViewerToolbar
+        canReview
+        runId="r1"
+        checkpointId={step}
+        hasBaseline={hasBaseline}
+      />
       <ViewerStage set={shown.set} request={shown.request} regions={[]} />
     </ViewerModeProvider>
   );
@@ -186,17 +192,18 @@ const backend = createBackend();
 
 /** The protected layout: the role, the global commands, the dispatcher. */
 function Layout({
-  role = "editor",
+  projectRole = "write",
   children,
 }: {
-  role?: ViewerRole;
+  projectRole?: ProjectRole;
   children?: ReactNode;
 }) {
   return (
     <TrpcBackend backend={backend}>
-      <CommandRoleProvider role={role}>
+      <CommandRoleProvider role="editor">
+        <TestProjectRole role={projectRole} />
         <CurrentProjectProvider
-          initialProjects={[{ id: "p1", name: "Acme" }]}
+          initialProjects={[{ id: "p1", name: "Acme", viewerRole: "write" }]}
           initialDefaultProjectId="p1"
         >
           <GlobalCommands />
@@ -208,9 +215,9 @@ function Layout({
   );
 }
 
-function mount(props: ViewerProps = {}, role: ViewerRole = "editor") {
+function mount(props: ViewerProps = {}, projectRole: ProjectRole = "write") {
   const r = render(
-    <Layout role={role}>
+    <Layout projectRole={projectRole}>
       <Viewer {...props} />
     </Layout>,
   );
@@ -218,7 +225,7 @@ function mount(props: ViewerProps = {}, role: ViewerRole = "editor") {
     ...r,
     rerenderWith: (next: ViewerProps) =>
       r.rerender(
-        <Layout role={role}>
+        <Layout projectRole={projectRole}>
           <Viewer {...next} />
         </Layout>,
       ),
@@ -416,8 +423,8 @@ describe("the five mode commands on 1–5 (spec §4.1)", () => {
     expect(stored()).toBe("side-by-side");
   });
 
-  test("a guest has every mode command and its key: none is a decision", async () => {
-    mount({}, "guest");
+  test("a Read member has every mode command and its key: none is a decision", async () => {
+    mount({}, "read");
     await flush();
     const ids = resolveCommands().map(({ command }) => command.id);
     for (const [, id] of MODES) expect(ids).toContain(id);

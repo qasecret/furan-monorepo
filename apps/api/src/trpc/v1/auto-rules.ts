@@ -94,7 +94,7 @@ export const autoRulesRouter = t.router({
     .input(createAutoRuleInput)
     .use(authed)
     .use(
-      projectMember<z.infer<typeof createAutoRuleInput>>("write", {
+      projectMember<z.infer<typeof createAutoRuleInput>>("configure", {
         from: {
           resolver: ({ input }) => Promise.resolve(input.projectId),
         },
@@ -132,7 +132,7 @@ export const autoRulesRouter = t.router({
     .use(authed)
     .use(
       projectMember<z.infer<typeof updateAutoRuleInput>>(
-        "write",
+        "configure",
         projectIdFromRuleId(),
       ),
     )
@@ -187,7 +187,7 @@ export const autoRulesRouter = t.router({
   delete: publicProcedure
     .input(z.object({ id: z.string().uuid() }))
     .use(authed)
-    .use(projectMember<{ id: string }>("write", projectIdFromRuleId()))
+    .use(projectMember<{ id: string }>("configure", projectIdFromRuleId()))
     .mutation(async ({ input, ctx }) => {
       const rows = await ctx.db
         .update(autoRules)
@@ -213,7 +213,7 @@ export const autoRulesRouter = t.router({
   toggle: publicProcedure
     .input(z.object({ id: z.string().uuid(), enabled: z.boolean() }))
     .use(authed)
-    .use(projectMember<{ id: string }>("write", projectIdFromRuleId()))
+    .use(projectMember<{ id: string }>("configure", projectIdFromRuleId()))
     .mutation(async ({ input, ctx }) => {
       const rows = await ctx.db
         .update(autoRules)

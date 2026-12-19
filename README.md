@@ -80,7 +80,7 @@ every pixel change in a fast dashboard, on infrastructure you control.
 
 **Operations and security**
 
-- **Role-based access control** with four tiers (owner, admin, editor, guest), an admin audit log, and an opt-in Postgres [row-level-security backstop](docs/runbooks/rls-enable.md).
+- **Role-based access control** with four global roles (owner, admin, editor, guest) and a [Read, Write or Owner role on each project](docs/administration/roles-and-permissions.md), an admin audit log, and an opt-in Postgres [row-level-security backstop](docs/runbooks/rls-enable.md).
 - **Production-ready images.** Multi-arch (amd64 / arm64), cosign-signed, Trivy-scanned, with an SBOM attached to every release.
 - **Flexible storage.** S3-compatible object storage (MinIO included) or plain local disk.
 - **Observability.** Prometheus `/metrics`, OpenTelemetry tracing, structured logs, retention policies, and a nightly Postgres backup sidecar.

@@ -1,12 +1,16 @@
 import { randomUUID } from "node:crypto";
 
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createDb, type DB } from "./client.js";
 import {
   builds,
   checkpointDecisions,
+  groupMembers,
+  groupProjects,
+  groups,
+  projectAccess,
   projectMembers,
   projects,
   screenshots,
@@ -14,7 +18,7 @@ import {
   testVariations,
   users,
 } from "./schema/index.js";
-import { withUserScope } from "./scope.js";
+import { gateProjectMember, withUserScope } from "./scope.js";
 
 /**
  * ADR-058 tenant-isolation proof. Connects as the non-owner `furan_app` role
@@ -227,6 +231,125 @@ describe.runIf(RUN)("RLS tenant isolation (integration, as furan_app)", () => {
     });
     const rows = await app.select({ id: testRuns.id }).from(testRuns).limit(5);
     expect(rows).toHaveLength(0);
+  });
+
+  test("a user whose only grant is through a group sees that project and its builds, and not another project's", async () => {
+    const uidG = randomUUID();
+    await owner.insert(users).values({
+      id: uidG,
+      email: `rls-g-${uidG}@t.example`,
+      hashedPassword: "x",
+      firstName: "G",
+      lastName: "G",
+      role: "editor",
+      isActive: true,
+    });
+    const [g] = await owner
+      .insert(groups)
+      .values({ name: `rls-group-${randomUUID()}` })
+      .returning({ id: groups.id });
+    try {
+      await owner.insert(groupMembers).values({ groupId: g!.id, userId: uidG });
+      await owner
+        .insert(groupProjects)
+        .values({ groupId: g!.id, projectId: projA, role: "read" });
+
+      const seen = await withUserScope(
+        app,
+        { userId: uidG, role: "editor" },
+        async (tx) => ({
+          projects: await tx.select({ id: projects.id }).from(projects),
+          builds: await tx.select({ projectId: builds.projectId }).from(builds),
+        }),
+      );
+      expect(seen.projects.map((p) => p.id)).toEqual([projA]);
+      expect(seen.builds.length).toBeGreaterThan(0);
+      expect(seen.builds.every((b) => b.projectId === projA)).toBe(true);
+
+      // The access gates' own read, as furan_app: `project_access` directly
+      // (REST) and through gateProjectMember (tRPC). The gate elevates, so it
+      // resolves a project RLS hides from the caller, and still refuses it.
+      const gates = await withUserScope(
+        app,
+        { userId: uidG, role: "editor" },
+        async (tx) => ({
+          grants: await tx
+            .select({
+              projectId: projectAccess.projectId,
+              role: projectAccess.role,
+            })
+            .from(projectAccess)
+            .where(eq(projectAccess.userId, uidG)),
+          own: await gateProjectMember(tx, uidG, {
+            query: sql`SELECT ${testRuns.projectId} FROM ${testRuns} WHERE ${testRuns.id} = ${runA}`,
+          }),
+          other: await gateProjectMember(tx, uidG, {
+            query: sql`SELECT ${testRuns.projectId} FROM ${testRuns} WHERE ${testRuns.id} = ${runB}`,
+          }),
+        }),
+      );
+      expect(gates).toEqual({
+        grants: [{ projectId: projA, role: "read" }],
+        own: { outcome: "ok", projectId: projA, grant: "read" },
+        other: { outcome: "forbidden", grant: null },
+      });
+    } finally {
+      await owner.delete(groups).where(eq(groups.id, g!.id));
+      await owner.delete(users).where(eq(users.id, uidG));
+    }
+  });
+
+  test("an unscoped select on project_access shows no grant from a project the caller is not in", async () => {
+    // Co-members are visible, as they are in project_members (0033): C is in
+    // project A with the caller, B is not.
+    const uidC = randomUUID();
+    await owner.insert(users).values({
+      id: uidC,
+      email: `rls-c-${uidC}@t.example`,
+      hashedPassword: "x",
+      firstName: "C",
+      lastName: "C",
+      role: "editor",
+      isActive: true,
+    });
+    try {
+      await owner
+        .insert(projectMembers)
+        .values({ userId: uidC, projectId: projA, role: "owner" });
+      // Deliberately no user_id filter. Only direct grants are seeded here:
+      // the group tables carry no policy (see migration 0048).
+      const unscoped = (tx: DB) =>
+        tx
+          .select({
+            userId: projectAccess.userId,
+            projectId: projectAccess.projectId,
+          })
+          .from(projectAccess)
+          .where(inArray(projectAccess.projectId, [projA, projB]));
+      const byUser = (a: { userId: string }, b: { userId: string }) =>
+        a.userId.localeCompare(b.userId);
+
+      const asA = await withUserScope(
+        app,
+        { userId: uidA, role: "editor" },
+        unscoped,
+      );
+      expect(asA.sort(byUser)).toEqual(
+        [
+          { userId: uidA, projectId: projA },
+          { userId: uidC, projectId: projA },
+        ].sort(byUser),
+      );
+      const asB = await withUserScope(
+        app,
+        { userId: uidB, role: "editor" },
+        unscoped,
+      );
+      expect(asB).toEqual([{ userId: uidB, projectId: projB }]);
+      expect(await unscoped(app), "no identity").toEqual([]);
+    } finally {
+      await owner.delete(users).where(eq(users.id, uidC));
+    }
   });
 
   describe("checkpoint_decisions (migration 0035)", () => {

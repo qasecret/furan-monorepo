@@ -218,10 +218,11 @@ async function makeAdminDefault(
 ): Promise<void> {
   const me = await api.me(admin);
   const memberOf = await api.listUserProjects(admin, me.id);
-  if (me.defaultProjectId === projectId && memberOf.includes(projectId)) return;
+  const has = memberOf.some((g) => g.projectId === projectId);
+  if (me.defaultProjectId === projectId && has) return;
   await api.setUserProjects(admin, {
     userId: me.id,
-    projectIds: [...new Set([...memberOf, projectId])],
+    projects: has ? memberOf : [...memberOf, { projectId, role: "write" }],
     defaultProjectId: projectId,
   });
 }

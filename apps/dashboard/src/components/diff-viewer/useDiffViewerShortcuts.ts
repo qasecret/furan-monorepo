@@ -25,7 +25,7 @@ import { modeAvailable, useViewerPrefs } from "./viewer-prefs";
 import { useCommands } from "@/lib/commands/registry";
 import type { Command, CommandCtx } from "@/lib/commands/types";
 import { randomUuid } from "@/lib/random-uuid";
-import { canReviewRole } from "@/lib/roles";
+import { can } from "@/lib/roles";
 
 /**
  * What the viewer's keys act on. A callback is given exactly when its key
@@ -155,6 +155,10 @@ const MODE_COMMANDS: Command<ViewerCtx>[] = VIEWER_MODES.map((mode, i) => ({
   run: (ctx) => chooseMode(ctx, mode),
 }));
 
+/** Decisions, a retry and the ignore regions change the project's data. */
+const mayWrite = ({ projectRole }: CommandCtx) =>
+  can(projectRole, "project:write");
+
 const given = (callback: (() => void) | undefined) => callback !== undefined;
 
 function hasTextSelection(): boolean {
@@ -200,8 +204,9 @@ function regionToPaste({ projectId }: ViewerCtx) {
 
 /**
  * Spec §4.4: the diff viewer's commands, ids and labels verbatim, in the
- * order the `?` sheet lists them. Approve and reject are for roles that
- * review; everything else is anyone's. ⌘Z, `?` and `/` are global commands.
+ * order the `?` sheet lists them. The decisions, a retry and the ignore-region
+ * editor need Write on the project; every way of looking is anyone's. ⌘Z, `?`
+ * and `/` are global commands.
  */
 export const VIEWER_COMMANDS: Command<ViewerCtx>[] = [
   {
@@ -300,7 +305,7 @@ export const VIEWER_COMMANDS: Command<ViewerCtx>[] = [
     keys: ["a"],
     scope: "viewer",
     primary: true,
-    allowed: ({ role }) => canReviewRole(role),
+    allowed: mayWrite,
     enabled: ({ onApprove }) => given(onApprove),
     run: ({ onApprove }) => onApprove?.(),
   },
@@ -312,18 +317,18 @@ export const VIEWER_COMMANDS: Command<ViewerCtx>[] = [
     keys: ["r", "x"],
     scope: "viewer",
     primary: true,
-    allowed: ({ role }) => canReviewRole(role),
+    allowed: mayWrite,
     enabled: ({ onReject }) => given(onReject),
     run: ({ onReject }) => onReject?.(),
   },
   {
     // No key: a retry is rare and costs a diff, so it is never one press
-    // away. Editors and up, like the decisions; on only for a failed step.
+    // away. Write and up, like the decisions; on only for a failed step.
     id: "viewer.retryDiff",
     label: "Retry diff",
     group: "Review",
     scope: "viewer",
-    allowed: ({ role }) => canReviewRole(role),
+    allowed: mayWrite,
     enabled: ({ onRetryDiff }) => given(onRetryDiff),
     run: ({ onRetryDiff }) => onRetryDiff?.(),
   },
@@ -449,6 +454,7 @@ export const VIEWER_COMMANDS: Command<ViewerCtx>[] = [
     group: "Editor",
     keys: ["i"],
     scope: "viewer",
+    allowed: mayWrite,
     run: () => store().setIgnoreEditMode(isEditing() ? "off" : "run"),
   },
   {
@@ -457,6 +463,7 @@ export const VIEWER_COMMANDS: Command<ViewerCtx>[] = [
     group: "Editor",
     keys: ["Delete", "Backspace"],
     scope: "viewer",
+    allowed: mayWrite,
     enabled: () => isEditing() && store().selectedIgnoreId !== null,
     run: () => store().deleteSelected(),
   },
@@ -468,6 +475,7 @@ export const VIEWER_COMMANDS: Command<ViewerCtx>[] = [
     group: "Editor",
     keys: ["$mod+c"],
     scope: "viewer",
+    allowed: mayWrite,
     enabled: (ctx) => regionToCopy(ctx) !== null,
     run: (ctx) => {
       const region = regionToCopy(ctx);
@@ -483,6 +491,7 @@ export const VIEWER_COMMANDS: Command<ViewerCtx>[] = [
     group: "Editor",
     keys: ["$mod+v"],
     scope: "viewer",
+    allowed: mayWrite,
     enabled: (ctx) => regionToPaste(ctx) !== null,
     run: (ctx) => {
       const clipboard = regionToPaste(ctx);

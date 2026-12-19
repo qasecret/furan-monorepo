@@ -17,6 +17,8 @@ interface Props {
    * the parent tab controls visibility instead.
    */
   embedded?: boolean;
+  /** False: the saved comment is only read, with no box and no Save. */
+  canReview: boolean;
 }
 
 /**
@@ -38,13 +40,13 @@ interface Props {
  * and Mark as Bug's note lands in it whether or not the panel is on screen;
  * a successful save drops it. There is nothing to rehydrate on mount.
  */
-export function RunCommentPanel({ runId, embedded = false }: Props) {
+export function RunCommentPanel({ runId, embedded = false, canReview }: Props) {
   const open = useViewerStore((s) => s.commentPanelOpen);
   const setOpen = useViewerStore((s) => s.setCommentPanelOpen);
   const draft = useViewerStore((s) => s.commentDrafts[runId]);
   const setCommentDraft = useViewerStore((s) => s.setCommentDraft);
   const utils = trpc.useUtils();
-  const { data } = trpc.runs.getById.useQuery({ runId });
+  const { data, isLoading } = trpc.runs.getById.useQuery({ runId });
   const serverValue = data?.comment ?? "";
   const value = draft ?? serverValue;
 
@@ -101,9 +103,13 @@ export function RunCommentPanel({ runId, embedded = false }: Props) {
       data-testid="comment-panel"
     >
       <div className="flex items-center justify-between">
-        <label htmlFor="run-comment-textarea" className="text-sm font-medium">
-          Comment
-        </label>
+        {canReview ? (
+          <label htmlFor="run-comment-textarea" className="text-sm font-medium">
+            Comment
+          </label>
+        ) : (
+          <span className="text-sm font-medium">Comment</span>
+        )}
         {!embedded && (
           <Button
             type="button"
@@ -116,39 +122,54 @@ export function RunCommentPanel({ runId, embedded = false }: Props) {
           </Button>
         )}
       </div>
-      <textarea
-        id="run-comment-textarea"
-        value={value}
-        onChange={(e) => edit(e.target.value)}
-        onKeyDown={handleKeyDown}
-        maxLength={MAX_LEN}
-        rows={4}
-        className="w-full rounded-md border border-edge bg-canvas px-3 py-2 text-sm font-mono text-fg placeholder:text-fg-muted focus-ring"
-        placeholder="Notes on this run…"
-        data-testid="comment-textarea"
-      />
-      <div className="flex items-center justify-between">
-        <span className="text-xs tabular-nums text-fg-muted">
-          {value.length} / {MAX_LEN}
-          <span className="ml-2">(Cmd/Ctrl+Enter to save)</span>
-        </span>
-        <Button
-          type="button"
-          onClick={save}
-          disabled={setComment.isPending}
-          data-testid="comment-save-button"
+      {canReview ? (
+        <>
+          <textarea
+            id="run-comment-textarea"
+            value={value}
+            onChange={(e) => edit(e.target.value)}
+            onKeyDown={handleKeyDown}
+            maxLength={MAX_LEN}
+            rows={4}
+            className="w-full rounded-md border border-edge bg-canvas px-3 py-2 text-sm font-mono text-fg placeholder:text-fg-muted focus-ring"
+            placeholder="Notes on this run…"
+            data-testid="comment-textarea"
+          />
+          <div className="flex items-center justify-between">
+            <span className="text-xs tabular-nums text-fg-muted">
+              {value.length} / {MAX_LEN}
+              <span className="ml-2">(Cmd/Ctrl+Enter to save)</span>
+            </span>
+            <Button
+              type="button"
+              onClick={save}
+              disabled={setComment.isPending}
+              data-testid="comment-save-button"
+            >
+              {setComment.isPending ? "Saving…" : "Save"}
+            </Button>
+          </div>
+          {error && (
+            <span
+              role="alert"
+              className="text-sm text-destructive"
+              data-testid="comment-error"
+            >
+              {error}
+            </span>
+          )}
+        </>
+      ) : serverValue.trim() !== "" ? (
+        <p
+          className="whitespace-pre-wrap break-words text-sm text-fg-secondary"
+          data-testid="comment-text"
         >
-          {setComment.isPending ? "Saving…" : "Save"}
-        </Button>
-      </div>
-      {error && (
-        <span
-          role="alert"
-          className="text-sm text-destructive"
-          data-testid="comment-error"
-        >
-          {error}
-        </span>
+          {serverValue}
+        </p>
+      ) : (
+        !isLoading && (
+          <p className="text-sm text-fg-muted">No comment on this run.</p>
+        )
       )}
     </div>
   );

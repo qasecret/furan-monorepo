@@ -122,6 +122,12 @@ interface Props {
    * the URL's) shows as side by side (it is kept).
    */
   hasBaseline?: boolean;
+  /**
+   * The viewer may change the project's data. False: the ways of looking
+   * alone (the threshold as text, no ignore-region editor). The saved regions
+   * are still drawn on the canvas.
+   */
+  canReview: boolean;
 }
 
 /** A disabled mode's tooltip (spec §8). */
@@ -275,6 +281,7 @@ export function ViewerToolbar({
   hasElementMap = false,
   stepper,
   hasBaseline = true,
+  canReview,
 }: Props) {
   const dynamicTextEnabled = project?.dynamicTextEnabled ?? false;
   // The viewer's one mode: its own controls show with it.
@@ -364,7 +371,7 @@ export function ViewerToolbar({
   // Spec §8 (R29): its name, and its label on screen, so the two agree.
   const sliderLabel = "Overlay opacity";
 
-  const editing = ignoreEditMode !== "off";
+  const editing = canReview && ignoreEditMode !== "off";
   // F-a/3: selectorOverrides counts as "pending" the same way drafts +
   // marked-for-deletion do — without this, clearing a saved region's
   // selector wouldn't enable the Save button. Padding/kind overrides
@@ -418,6 +425,7 @@ export function ViewerToolbar({
         runId={runId}
         runOverride={runDiffThresholdOverride}
         projectThreshold={project?.diffThreshold ?? null}
+        canReview={canReview}
       />
 
       <div
@@ -551,7 +559,7 @@ export function ViewerToolbar({
           run-vs-variation dropdown would be a distinction without a difference.
           The "Temporary (this run only)" toggle below is the genuine one-off
           path (stored on the run, not the variation). */}
-      {!editing ? (
+      {!canReview ? null : !editing ? (
         <Button
           type="button"
           variant="secondary"

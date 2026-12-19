@@ -5,9 +5,11 @@
  * `@/lib/roles` importers keep resolving.
  */
 export type { UserRole as ViewerRole } from "@furan/shared-types";
-export {
-  canReviewRole,
-  isAtLeastAdmin,
-  isOwner,
-  roleRank,
-} from "@furan/shared-types";
+export { isAtLeastAdmin, isOwner, roleRank } from "@furan/shared-types";
+/**
+ * What someone may do in ONE project is their project role's, never the
+ * global role's: `can(projectRole, "project:write")`. The global role decides
+ * the admin pages and commands alone.
+ */
+export { can } from "@furan/shared-types";
+export type { ProjectRole } from "@furan/shared-types";

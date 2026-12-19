@@ -91,7 +91,7 @@ Browse to **<http://localhost:3001>** and sign in with the credentials you set i
 1. As an admin, open **Admin → API Tokens** and click **Create token**. (Editors use **API tokens** at `/account/tokens` and click **Create token**.)
 2. Enter a **Label** (e.g. `CI - main`), keep the defaults unless you need otherwise, and click **Create**:
    - **Access: SDK & CI** — uploads runs and reads results. It can save the first baseline of a new test (`saveNewTests`), but it never approves a change against an existing baseline; that stays with a reviewer. Pick **Read-only** for a job that only reads results.
-   - **Project:** the project this job uploads to. **All my projects** covers every project you're a member of; even an admin's token has no access beyond that unless it is bound to a project.
+   - **Project:** the project this job uploads to. **All my projects** covers every project you were added to; even an admin's token has no access beyond that unless it is bound to a project. On each project the token can do no more than your own [project role](../administration/roles-and-permissions.md#api-tokens) allows, and uploading needs **Write**.
    - **Expires after:** 90 days by default (7 days to 1 year). The operator can lower the cap with `FURAN_PAT_MAX_LIFETIME_DAYS`, or set it to `0` to allow tokens that never expire.
 3. **Copy the token immediately**: it is shown once. The database only stores the SHA-256 hash; there is no recovery flow. If you lose it, delete it and create a new one.
 

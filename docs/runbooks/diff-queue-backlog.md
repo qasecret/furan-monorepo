@@ -163,8 +163,9 @@ rather than 0.
    fails with a reason code (`unresolved`). If even that write failed, the
    reconciler re-queues the step once it has waited 10 minutes. A failed step
    shows "Diff failed" with its reason in the dashboard; once the cause is
-   fixed, an editor queues it again with **Retry diff** on the step's card or
-   in the viewer. Only that step fails: the rest of its run stays reviewable.
+   fixed, someone with **Write** on the project (or an admin) queues it again
+   with **Retry diff** on the step's card or in the viewer. Only that
+   step fails: the rest of its run stays reviewable.
 
 3. **Look at the dead letters.** The newest failed jobs and why:
 

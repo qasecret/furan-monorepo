@@ -41,6 +41,7 @@ import {
   type TestApp,
 } from "./helpers.js";
 import {
+  addOutsiderGuest,
   addProjectEditor,
   addReviewRun,
   cleanupReviewSeeds,
@@ -278,6 +279,8 @@ d("review router", () => {
     seed: () => Promise<ReviewSeed>;
     call: (c: Client, s: ReviewSeed) => Promise<unknown>;
     callUnknown: (c: Client) => Promise<unknown>;
+    /** Reads only, so read access is enough. */
+    readOnly?: true;
   }
   const twoPending = () =>
     seed({
@@ -337,6 +340,7 @@ d("review router", () => {
     },
     {
       name: "previewApproveBuild",
+      readOnly: true,
       seed: twoPending,
       call: (c, s) =>
         c.review.previewApproveBuild.query({ buildId: s.buildId }),
@@ -380,10 +384,28 @@ d("review router", () => {
       expect(h.broadcasterPublish).not.toHaveBeenCalled();
     });
 
-    test("a guest member is FORBIDDEN and nothing is written", async () => {
+    test("a guest with a grant may read, never decide; nothing is written", async () => {
       const s = await g.seed();
-      const f = await failure(g.call(as(s.guest), s));
-      expect(f.code).toBe("FORBIDDEN");
+      const call = g.call(as(s.guest), s);
+      if (g.readOnly) {
+        await expect(call).resolves.toBeDefined();
+      } else {
+        expect(await failure(call)).toMatchObject({
+          code: "FORBIDDEN",
+          message: "insufficient_project_role",
+        });
+      }
+      expect(await decisionsOfRun(s.runId)).toHaveLength(0);
+      expect(h.broadcasterPublish).not.toHaveBeenCalled();
+    });
+
+    test("a guest without a grant is FORBIDDEN and nothing is written", async () => {
+      const s = await g.seed();
+      const guest = await addOutsiderGuest(h, s);
+      expect(await failure(g.call(as(guest), s))).toMatchObject({
+        code: "FORBIDDEN",
+        message: "FORBIDDEN",
+      });
       expect(await decisionsOfRun(s.runId)).toHaveLength(0);
     });
 
@@ -1783,11 +1805,15 @@ d("review router", () => {
         expect((await revertedRows(actionId))[0]!.revertedBy).toBe(s.admin.id);
       });
 
-      test("an outsider and a guest are FORBIDDEN, and nothing is undone, enqueued or announced", async () => {
+      test("an outsider and a guest, with a grant or without, are FORBIDDEN, and nothing is undone, enqueued or announced", async () => {
         const { s, actionId } = await approved();
-        for (const who of [s.outsider, s.guest]) {
+        for (const [who, message] of [
+          [s.outsider, "FORBIDDEN"],
+          [await addOutsiderGuest(h, s), "FORBIDDEN"],
+          [s.guest, "insufficient_project_role"],
+        ] as const) {
           const f = await failure(as(who).review.revert.mutate({ actionId }));
-          expect(f.code).toBe("FORBIDDEN");
+          expect(f).toMatchObject({ code: "FORBIDDEN", message });
         }
         expect(await revertedRows(actionId)).toHaveLength(0);
         expect(h.diffQueueAdd).not.toHaveBeenCalled();

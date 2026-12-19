@@ -40,7 +40,7 @@ export interface UseReviewLoopArgs {
    * too, after the context. None: the next step opens in the preference.
    */
   view?: ViewerMode | null;
-  /** Off for a reader who may not review (`review.next` refuses a guest). */
+  /** Off while there is no batch to walk (the run did not load). */
   enabled: boolean;
   /**
    * The step on screen still needs review (the viewer's `pending` view). J

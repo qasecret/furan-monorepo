@@ -38,6 +38,7 @@ import {
 } from "./capturing-db.js";
 import { createTestApp, type TestApp } from "./helpers.js";
 import {
+  addOutsiderGuest,
   addReviewBuild,
   addReviewRun,
   cleanupReviewSeeds,
@@ -1339,7 +1340,7 @@ d("tRPC runs.list: step environment, pending steps, order and counts", () => {
       expect(res.viewport.map((v) => v.value)).toEqual(["1x1", "5x5", "9x9"]);
     });
 
-    test("an admin who is not a member can read it; a guest, an outsider and another project's member cannot; an unknown build is NOT_FOUND", async () => {
+    test("an admin who is not a member and a guest with a grant can read it; a guest without one, an outsider and another project's member cannot; an unknown build is NOT_FOUND", async () => {
       const s = await seed({
         checkpoints: [{ name: "a", verdict: "unresolved" }],
       });
@@ -1350,8 +1351,9 @@ d("tRPC runs.list: step environment, pending steps, order and counts", () => {
         device: [],
       };
       expect(await facets(s, s.buildId, s.admin)).toEqual(expected);
-      // The membership gate rejects a guest, member or not.
-      await expect(facets(s, s.buildId, s.guest)).rejects.toMatchObject({
+      expect(await facets(s, s.buildId, s.guest)).toEqual(expected);
+      const outsiderGuest = await addOutsiderGuest(h, s);
+      await expect(facets(s, s.buildId, outsiderGuest)).rejects.toMatchObject({
         data: { code: "FORBIDDEN" },
       });
       await expect(facets(s, s.buildId, s.outsider)).rejects.toMatchObject({

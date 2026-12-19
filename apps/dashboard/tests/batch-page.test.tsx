@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import { Children, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const toastMock = vi.hoisted(() => ({
@@ -17,15 +17,19 @@ const toastMock = vi.hoisted(() => ({
   info: vi.fn(),
 }));
 vi.mock("sonner", () => ({ toast: toastMock }));
-// The route (a server component) reads the project and the viewer's role.
+// The route (a server component) reads the project, with the viewer's role
+// on it.
+const access = vi.hoisted(() => ({
+  viewerRole: "write" as string | undefined,
+}));
 vi.mock("@/lib/get-project", () => ({
   getProject: vi.fn(async () => ({
     status: 200,
-    data: { id: "p1", name: "Project" },
+    data: { id: "p1", name: "Project", viewerRole: access.viewerRole },
   })),
 }));
+// The global role, which decides nothing here.
 vi.mock("@/lib/get-viewer", () => ({
-  canReviewRole: (role: string) => role === "editor" || role === "admin",
   getViewerRole: vi.fn(async () => "editor"),
 }));
 vi.mock("@/hooks/useProjectEvents", () => ({
@@ -56,6 +60,7 @@ vi.mock("@/app/(protected)/_components/current-project-provider", () => ({
     currentProject: null,
     projects: [],
   }),
+  useProjectRole: () => "write",
 }));
 
 const getByIdMock = vi.fn();
@@ -123,6 +128,8 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { TestProjectRole } from "./project-role";
+
 import {
   BATCH_ITEM,
   BATCH_LIST,
@@ -144,7 +151,7 @@ import {
   useCommands,
 } from "@/lib/commands/registry";
 import { parseReviewContext } from "@/lib/review-context";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole } from "@/lib/roles";
 
 /** The page as the server hands it over for a request with this query string. */
 function batchPage(search = "", canReview = true) {
@@ -808,6 +815,55 @@ describe("BatchPage", () => {
     expect(screen.queryByTestId("batch-approve-all")).toBeNull();
     // The rows stay; a reader who may not review gets no review controls.
     expect(screen.getByTestId("result-row-r1")).toBeDefined();
+  });
+
+  test("a Read viewer has no Approve or Reject, and is told their access is view-only", async () => {
+    const oneNew = {
+      ...build,
+      runCount: 1,
+      newCount: 1,
+      passedCount: 0,
+      runningCount: 0,
+    };
+    getByIdMock.mockReturnValue({
+      data: oneNew,
+      isLoading: false,
+      isError: false,
+    });
+    listMock.mockReturnValue({
+      data: {
+        items: [
+          {
+            id: "r1",
+            name: "Checkout",
+            status: "unresolved",
+            diffPercent: 2.4,
+            thumbnailUrl: null,
+          },
+        ],
+        nextCursor: null,
+      },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    });
+    const NOTE = "You have view-only access to this project.";
+    render(batchPage("", false));
+    expect(await screen.findByText(NOTE)).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Reject/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Start reviewing/ }),
+    ).toBeNull();
+    // Nor the hint that tells a reviewer to approve.
+    expect(screen.queryByTestId("first-batch-hint")).toBeNull();
+    cleanup();
+
+    // A reviewer has the controls and the hint, and no note.
+    render(batchPage("", true));
+    expect(await screen.findByTestId("batch-approve-all")).toBeDefined();
+    expect(screen.getByTestId("first-batch-hint")).toBeDefined();
+    expect(screen.queryByText(NOTE)).toBeNull();
   });
 });
 
@@ -1690,15 +1746,16 @@ describe("BatchPage keyboard review (spec §4.3)", () => {
   /** The protected layout's keyboard parts around the page. */
   function Keyboard({
     search = "",
-    role = "editor",
+    projectRole = "write",
     canReview = true,
   }: {
     search?: string;
-    role?: ViewerRole;
+    projectRole?: ProjectRole;
     canReview?: boolean;
   }) {
     return (
-      <CommandRoleProvider role={role}>
+      <CommandRoleProvider role="editor">
+        <TestProjectRole role={projectRole} projectId="p1" />
         <GlobalCommands />
         <CommandDispatcher />
         {batchPage(search, canReview)}
@@ -2046,9 +2103,9 @@ describe("BatchPage keyboard review (spec §4.3)", () => {
     expect(focused()).toBe("step:c1");
   });
 
-  test("a guest has no a / r", () => {
+  test("a Read member has no a / r, whatever their global role", () => {
     serveBatch();
-    render(<Keyboard role="guest" canReview={false} />);
+    render(<Keyboard projectRole="read" canReview={false} />);
     expect(screen.queryByTestId("step-approve-c1")).toBeNull();
     const ids = resolveCommands().map(({ command }) => command.id);
     expect(ids).not.toContain("batch.approve");
@@ -2507,17 +2564,25 @@ describe("BatchPage keyboard review (spec §4.3)", () => {
   });
 });
 
+/** The batch page's element in what the route returns, beside the role it gives. */
+const batchPageIn = (tree: ReactNode) =>
+  Children.toArray(
+    (tree as ReactElement<{ children: ReactNode }>).props.children,
+  ).find((child) => (child as ReactElement).type === BatchPage);
+
 describe("the batch route", () => {
   test("hands the request's search params to the page, parsed", async () => {
-    const tree = (await BuildDetailPage({
-      params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
-      searchParams: Promise.resolve({
-        status: "failed",
-        viewport: ["390x844", "ignored"],
-        browser: "",
-        bogus: "1",
+    const tree = batchPageIn(
+      await BuildDetailPage({
+        params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+        searchParams: Promise.resolve({
+          status: "failed",
+          viewport: ["390x844", "ignored"],
+          browser: "",
+          bogus: "1",
+        }),
       }),
-    })) as ReactElement<{
+    ) as ReactElement<{
       projectId: string;
       buildId: string;
       canReview: boolean;
@@ -2531,11 +2596,62 @@ describe("the batch route", () => {
     });
   });
 
+  test("canReview is the viewer's role on this project, not their global role", async () => {
+    try {
+      for (const [viewerRole, canReview] of [
+        ["read", false],
+        ["write", true],
+        ["owner", true],
+      ] as const) {
+        access.viewerRole = viewerRole;
+        const tree = batchPageIn(
+          await BuildDetailPage({
+            params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+            searchParams: Promise.resolve({}),
+          }),
+        ) as ReactElement<{ canReview: boolean }>;
+        expect(tree.props.canReview, viewerRole).toBe(canReview);
+      }
+    } finally {
+      access.viewerRole = "write";
+    }
+  });
+
+  test("the page is view-only when the API's answer has no viewerRole", async () => {
+    withBuild();
+    listMock.mockReturnValue({
+      data: { items: [], nextCursor: null },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    });
+    access.viewerRole = undefined;
+    try {
+      render(
+        await BuildDetailPage({
+          params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+          searchParams: Promise.resolve({}),
+        }),
+      );
+    } finally {
+      access.viewerRole = "write";
+    }
+    expect(
+      await screen.findByText("You have view-only access to this project."),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Start reviewing/ }),
+    ).toBeNull();
+  });
+
   test("a clean URL is Needs review with no facets", async () => {
-    const tree = (await BuildDetailPage({
-      params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
-      searchParams: Promise.resolve({}),
-    })) as ReactElement<{ context: unknown }>;
+    const tree = batchPageIn(
+      await BuildDetailPage({
+        params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+        searchParams: Promise.resolve({}),
+      }),
+    ) as ReactElement<{ context: unknown }>;
     expect(tree.props.context).toEqual({ status: "needs-review", facets: {} });
   });
 });

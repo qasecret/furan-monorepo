@@ -21,6 +21,7 @@ import {
 
 import {
   useCurrentProject,
+  useProjectRole,
   type ProjectListItem,
 } from "@/app/(protected)/_components/current-project-provider";
 import { KeyChoices } from "@/components/shortcuts/key-caps";
@@ -38,7 +39,7 @@ import {
 } from "@/lib/commands/registry";
 import { runCommand } from "@/lib/commands/run-command";
 import { docsHref } from "@/lib/docs-href";
-import { isAtLeastAdmin, type ViewerRole } from "@/lib/roles";
+import { can, isAtLeastAdmin, type ViewerRole } from "@/lib/roles";
 
 // Style the cmdk group's heading slot only — putting these classes
 // directly on `<Command.Group className>` propagates `uppercase` (and
@@ -131,6 +132,15 @@ function settingsOf(projectId: string): Destination {
   };
 }
 
+/** The current project's variations, where baselines are merged. */
+function variationsOf(projectId: string): Destination {
+  return {
+    id: "go.variations",
+    label: "Variations",
+    href: `/projects/${projectId}/variations`,
+  };
+}
+
 /** "Jump to project: ‹name›": the project's batches (ADR-052: admins only). */
 function projectJump({ id, name }: ProjectListItem): Destination {
   return {
@@ -152,17 +162,20 @@ function isCurrentPage(href: string): boolean {
 }
 
 /**
- * Go to: Batches, Analytics (admins), the current project's Settings, then
- * the admin pages (admins).
+ * Go to: Batches, Analytics (admins), the current project's Settings (its
+ * Owners: `settingsProjectId`) and Variations (any role on it:
+ * `variationsProjectId`), then the admin pages (admins).
  */
 function goToPages(
   admin: boolean,
-  currentProjectId: string | null,
+  settingsProjectId: string | null,
+  variationsProjectId: string | null,
 ): Destination[] {
   return [
     BATCHES,
     ...(admin ? [ANALYTICS] : []),
-    ...(currentProjectId ? [settingsOf(currentProjectId)] : []),
+    ...(settingsProjectId ? [settingsOf(settingsProjectId)] : []),
+    ...(variationsProjectId ? [variationsOf(variationsProjectId)] : []),
     ...(admin ? ADMIN_PAGES : []),
   ];
 }
@@ -171,7 +184,7 @@ function goToPages(
  * Recent as it can be offered now. One of the palette's pages (kept by id)
  * is listed as it is now, its address and name current, or left out when it
  * isn't offered to this user any more: an admin page after a demotion,
- * Settings with no current project, a project no longer listed. A page kept
+ * Settings when not the current project's Owner, a project no longer listed. A page kept
  * by its address is left out of a non-admin's list when it is an admin page.
  */
 function shownRecent(
@@ -371,7 +384,13 @@ function PaletteBody({
   const [stored] = useState(() => readRecent(userId));
   const admin = isAtLeastAdmin(userRole);
 
-  const goTo = goToPages(admin, currentProjectId);
+  const projectRole = useProjectRole();
+
+  const goTo = goToPages(
+    admin,
+    can(projectRole, "project:configure") ? currentProjectId : null,
+    can(projectRole, "project:read") ? currentProjectId : null,
+  );
   // ADR-052: no project switching for non-admins.
   const jumps = admin ? projects.map(projectJump) : [];
   const account = accountPages(admin);

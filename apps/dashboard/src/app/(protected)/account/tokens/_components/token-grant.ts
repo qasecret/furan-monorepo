@@ -4,6 +4,8 @@ import {
   type TokenScope,
 } from "@furan/shared-types";
 
+import type { ProjectRole } from "@/lib/roles";
+
 /** A row of `GET /account/tokens`. */
 export interface TokenRow {
   id: string;
@@ -36,6 +38,8 @@ export const FALLBACK_TOKEN_POLICY: TokenPolicy = {
 export interface ProjectOption {
   id: string;
   name: string;
+  /** The viewer's role on it: an `sdk` token for it needs Write. */
+  viewerRole: ProjectRole;
 }
 
 export function isLegacy(row: Pick<TokenRow, "scopes">): boolean {

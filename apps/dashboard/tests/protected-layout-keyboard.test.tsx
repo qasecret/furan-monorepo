@@ -33,10 +33,11 @@ vi.mock("@/lib/review/use-review-mutations", () => ({
 }));
 
 import ProtectedLayout from "@/app/(protected)/layout";
+import ProjectLayout from "@/app/(protected)/projects/[projectId]/layout";
 import { useShortcutsSheet } from "@/components/shortcuts/use-shortcuts-sheet";
-import { useCommandRegistry } from "@/lib/commands/registry";
+import { resolveCommands, useCommandRegistry } from "@/lib/commands/registry";
 
-function me(role: string) {
+function me(role: string, projects: unknown[] = []) {
   apiGetMock.mockImplementation(async (path: string) =>
     path === "/users/me"
       ? {
@@ -50,7 +51,7 @@ function me(role: string) {
             defaultProjectId: null,
           },
         }
-      : { status: 200, data: [] },
+      : { status: 200, data: projects },
   );
 }
 
@@ -86,7 +87,7 @@ afterEach(() => {
 
 describe("the protected layout's keyboard", () => {
   it("? opens the Keyboard shortcuts sheet, listing what the viewer's role may do", async () => {
-    me("editor");
+    me("editor", [{ id: "p1", name: "Acme", viewerRole: "write" }]);
     await mountLayout();
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -103,6 +104,59 @@ describe("the protected layout's keyboard", () => {
       expect.arrayContaining(["Undo last review action", "Go to Batches"]),
     );
     expect(labels).not.toContain("Go to Analytics");
+  });
+
+  it("has no undo where the current project is Read, or there is none", async () => {
+    for (const projects of [
+      [{ id: "p1", name: "Acme", viewerRole: "read" }],
+      [],
+    ]) {
+      me("editor", projects);
+      await mountLayout();
+      const ids = resolveCommands().map(({ command }) => command.id);
+      expect(ids).toContain("go.batches");
+      expect(ids).not.toContain("review.undo");
+      cleanup();
+    }
+  });
+
+  it("follows the project on screen, and the current one again after it", async () => {
+    // Write on the current project, Read on another one's page.
+    me("editor", [
+      { id: "p1", name: "Acme", viewerRole: "write" },
+      { id: "p2", name: "Beta", viewerRole: "read" },
+    ]);
+    apiGetMock.mockImplementation(
+      ((real) => async (path: string) => {
+        const answer = await real(path);
+        if (path === "/users/me") answer.data.defaultProjectId = "p1";
+        return answer;
+      })(apiGetMock.getMockImplementation()!),
+    );
+    const page = async (projectId: string | null) =>
+      ProtectedLayout({
+        children: projectId ? (
+          await ProjectLayout({
+            children: <div>page</div>,
+            params: Promise.resolve({ projectId }),
+          } as never)
+        ) : (
+          <div>page</div>
+        ),
+      });
+    const ids = () => resolveCommands().map(({ command }) => command.id);
+    const tree = render(await page(null));
+    expect(ids()).toContain("review.undo");
+    tree.rerender(await page("p2"));
+    expect(ids()).not.toContain("review.undo");
+    // A project the list doesn't have: unknown, never the current one's.
+    tree.rerender(await page("p9"));
+    expect(ids()).not.toContain("review.undo");
+    tree.rerender(await page("p1"));
+    expect(ids()).toContain("review.undo");
+    tree.rerender(await page("p2"));
+    tree.rerender(await page(null));
+    expect(ids()).toContain("review.undo");
   });
 
   it("lists the admin pages for an admin", async () => {

@@ -1,11 +1,14 @@
 "use client";
 
+import type { ProjectRole } from "@furan/shared-types";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { z } from "zod";
 
+import { memberErrorMessage } from "@/components/access/access-errors";
+import { ProjectRoleSelect } from "@/components/access/project-role-select";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -25,6 +28,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { trpc } from "@/lib/trpc";
 
 const schema = z.object({
@@ -39,6 +43,7 @@ interface Props {
 
 export function AddMemberDialog({ projectId }: Props) {
   const [open, setOpen] = useState(false);
+  const [role, setRole] = useState<ProjectRole>("write");
   const utils = trpc.useUtils();
 
   const form = useForm<FormValues>({
@@ -46,36 +51,39 @@ export function AddMemberDialog({ projectId }: Props) {
     defaultValues: { email: "" },
   });
 
+  // However the dialog closes, the next one starts empty. Resetting as it
+  // opens too drops an error that came back after it was closed.
+  const handleOpenChange = (next: boolean): void => {
+    form.reset();
+    setRole("write");
+    setOpen(next);
+  };
+
   const add = trpc.members.add.useMutation({
     onSuccess: async () => {
       await utils.members.list.invalidate({ projectId });
       toast.success("Member added");
-      form.reset();
-      setOpen(false);
+      handleOpenChange(false);
     },
     onError: (e: { message: string }) => {
       // Map known server error messages to inline form errors so the user
       // sees the issue next to the input rather than as a transient toast.
       if (e.message === "no_user_with_that_email") {
         form.setError("email", { message: "No user with that email" });
-      } else if (e.message === "user_must_be_editor_role") {
-        form.setError("email", {
-          message: "User must have the 'editor' role to be added",
-        });
       } else if (e.message === "already_a_member") {
         form.setError("email", { message: "Already a member of this project" });
       } else {
-        toast.error(e.message || "Failed to add member");
+        toast.error(memberErrorMessage(e, "Failed to add member"));
       }
     },
   });
 
   const onSubmit = (values: FormValues): void => {
-    add.mutate({ projectId, email: values.email });
+    add.mutate({ projectId, email: values.email, role });
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button data-testid="add-member-button">Add member</Button>
       </DialogTrigger>
@@ -83,7 +91,7 @@ export function AddMemberDialog({ projectId }: Props) {
         <DialogHeader>
           <DialogTitle>Add member</DialogTitle>
           <DialogDescription>
-            Add an existing editor user to this project by email.
+            Add an existing user to this project by email.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>
@@ -109,6 +117,16 @@ export function AddMemberDialog({ projectId }: Props) {
                 </FormItem>
               )}
             />
+            <div className="space-y-2">
+              <Label>Role in this project</Label>
+              <ProjectRoleSelect
+                value={role}
+                onChange={setRole}
+                label="Role in this project"
+                data-testid="add-role-select"
+              />
+              <p className="text-xs text-fg-muted">Guests always get Read.</p>
+            </div>
             <DialogFooter>
               <Button
                 type="submit"

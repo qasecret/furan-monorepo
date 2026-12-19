@@ -193,22 +193,23 @@ export class ApiClient {
     return body.result.data;
   }
 
-  /** Admin-only: the project ids `userId` is a member of. */
-  async listUserProjects(admin: string, userId: string): Promise<string[]> {
-    return this.trpcQuery<string[]>(admin, "members.listUserProjects", {
-      userId,
-    });
+  /** Admin-only: `userId`'s direct project grants, each with its role. */
+  async listUserProjects(
+    admin: string,
+    userId: string,
+  ): Promise<{ projectId: string; role: "read" | "write" | "owner" }[]> {
+    return this.trpcQuery(admin, "members.listUserProjects", { userId });
   }
 
   /**
-   * Admin-only: set `userId`'s memberships to EXACTLY `projectIds` (others are
+   * Admin-only: set `userId`'s grants to EXACTLY `projects` (others are
    * removed) and their default landing project, which must be one of them.
    */
   async setUserProjects(
     admin: string,
     input: {
       userId: string;
-      projectIds: string[];
+      projects: { projectId: string; role: "read" | "write" | "owner" }[];
       defaultProjectId: string | null;
     },
   ): Promise<void> {

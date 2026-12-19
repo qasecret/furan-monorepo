@@ -1067,7 +1067,8 @@ export const runsRouter = t.router({
    * (`retry`). Only a step with `diff_failed_at` set can be retried
    * (PRECONDITION_FAILED `step_not_failed` otherwise, a step of another run
    * included), which also settles two retries racing: the second finds the
-   * failure already cleared. A guest is refused, like the other step edits.
+   * failure already cleared. Read access is not enough, as for the other step
+   * edits.
    *
    * Locks, in the pipeline's order: the run (`loadRunForRediff`), then the
    * step, then whatever `queueStepDiffs` bumps. A reviewer's decision on the

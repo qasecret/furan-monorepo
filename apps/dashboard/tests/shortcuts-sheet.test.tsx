@@ -1,3 +1,4 @@
+import { can, type ProjectRole } from "@furan/shared-types";
 import {
   act,
   cleanup,
@@ -23,6 +24,8 @@ vi.mock("sonner", () => ({
 vi.mock("@/lib/review/use-review-mutations", () => ({
   useReviewMutations: () => ({ undo: vi.fn() }),
 }));
+
+import { TestProjectRole } from "./project-role";
 
 import { ShortcutsSheet } from "@/components/shortcuts/shortcuts-sheet";
 import { useShortcutsSheet } from "@/components/shortcuts/use-shortcuts-sheet";
@@ -50,7 +53,7 @@ import {
 } from "@/lib/commands/registry";
 import type { Command, CommandScope, KeyBinding } from "@/lib/commands/types";
 import { useReviewAnnouncer } from "@/lib/review/review-announcer";
-import { canReviewRole, type ViewerRole } from "@/lib/roles";
+import type { ViewerRole } from "@/lib/roles";
 
 const NOTE = "(single-key shortcuts are off)";
 const HELP =
@@ -81,13 +84,16 @@ function Page({
 /** The protected layout's keyboard part plus the sheet, with a page. */
 function Layout({
   role = "editor",
+  projectRole = "write",
   children,
 }: {
   role?: ViewerRole;
+  projectRole?: ProjectRole;
   children?: ReactNode;
 }) {
   return (
     <CommandRoleProvider role={role}>
+      <TestProjectRole role={projectRole} />
       <GlobalCommands />
       {children}
       <ShortcutsSheet />
@@ -98,7 +104,7 @@ function Layout({
 /** The viewer's scope, cut down to a few commands of every kind. */
 const VIEWER: Command[] = [
   command("viewer", "review.approve", "Approve step", ["a"], {
-    allowed: ({ role }) => canReviewRole(role),
+    allowed: ({ projectRole }) => can(projectRole, "project:write"),
   }),
   command("viewer", "viewer.nextStep", "Next step", ["ArrowRight"]),
   command("viewer", "viewer.fit", "Fit", ["0"]),
@@ -343,12 +349,12 @@ describe("ShortcutsSheet", () => {
 
     // A page whose every command is not allowed or has no key.
     render(
-      <Layout role="guest">
+      <Layout role="guest" projectRole="read">
         <Page
           scope="viewer"
           commands={[
             command("viewer", "review.approve", "Approve step", ["a"], {
-              allowed: ({ role }) => canReviewRole(role),
+              allowed: ({ projectRole }) => can(projectRole, "project:write"),
             }),
             command("viewer", "viewer.palette", "Palette only", []),
           ]}
@@ -359,19 +365,23 @@ describe("ShortcutsSheet", () => {
     expect(sections().map((s) => s.heading)).toEqual(["Everywhere"]);
   });
 
-  it("omits commands not allowed (guest: no Approve step)", () => {
+  it("omits commands not allowed (a Read member: no Approve step)", () => {
     const page = <Page scope="viewer" commands={VIEWER} />;
-    render(<Layout role="guest">{page}</Layout>);
+    render(
+      <Layout role="editor" projectRole="read">
+        {page}
+      </Layout>,
+    );
     openSheet();
     const labels = within(sheet())
       .getAllByRole("listitem")
       .map((r) => r.firstElementChild?.textContent);
     expect(labels).not.toContain("Approve step");
-    // Nor the undo a guest has none of (R9), nor the admin's navigation.
+    // Nor the undo a Read member has none of (R9), nor the admin's navigation.
     expect(labels).not.toContain("Undo last review action");
     expect(labels).not.toContain("Go to Analytics");
     expect(labels).not.toContain("Go to Projects");
-    // Still the ones a guest has.
+    // Still the ones a Read member has.
     expect(labels).toEqual(
       expect.arrayContaining([
         "Next step",
@@ -381,7 +391,7 @@ describe("ShortcutsSheet", () => {
     );
     cleanup();
 
-    // An editor reviews: Approve step and undo are listed; still no admin pages.
+    // With Write: Approve step and undo are listed; still no admin pages.
     useCommandRegistry.setState({ entries: [], role: "guest" });
     render(<Layout role="editor">{page}</Layout>);
     openSheet();
@@ -842,13 +852,13 @@ describe("ShortcutsSheet", () => {
       within(sheet())
         .getAllByRole("listitem")
         .map((r) => r.firstElementChild?.textContent);
-    const { rerender } = render(<Layout role="guest" />);
+    const { rerender } = render(<Layout role="guest" projectRole="read" />);
     openSheet();
     expect(labels()).not.toContain("Undo last review action");
     expect(labels()).not.toContain("Go to Analytics");
 
     // Each rerender is a NEW element (a new role prop).
-    rerender(<Layout role="admin" />);
+    rerender(<Layout role="admin" projectRole="owner" />);
     expect(labels()).toContain("Undo last review action");
     expect(labels()).toContain("Go to Analytics");
     expect(labels()).toContain("Go to Projects");
@@ -857,7 +867,8 @@ describe("ShortcutsSheet", () => {
     expect(labels()).toContain("Undo last review action");
     expect(labels()).not.toContain("Go to Analytics");
 
-    rerender(<Layout role="guest" />);
+    // The project role alone changes it.
+    rerender(<Layout role="editor" projectRole="read" />);
     expect(labels()).not.toContain("Undo last review action");
   });
 });

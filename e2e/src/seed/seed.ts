@@ -121,6 +121,12 @@ export async function seedAll(): Promise<SeedResult> {
   const alpha = projects.find((p) => p.name === "alpha");
   if (editor && alpha) await api.addMember(admin, alpha.id, editor.id);
 
+  // Guest is on alpha and NOT on beta, so the rbac spec has a guest with a
+  // grant and one without in the same principal (a second guest would cost a
+  // login: the api allows 10 per 15 minutes).
+  const guest = principals.find((p) => p.role === "guest");
+  if (guest && alpha) await api.addMember(admin, alpha.id, guest.id);
+
   const result: SeedResult = {
     bootstrapAdminJwt: admin,
     bootstrapAdminPat: await api.mintPat(admin, "e2e-sdk"),

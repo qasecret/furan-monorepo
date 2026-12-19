@@ -19,6 +19,11 @@ export type { BaselineSource, GitRefs } from "./baseline.js";
 export { loadRollupInputs, recomputeRunStatus } from "./review-status.js";
 export type { RecomputeOptions, RecomputeResult, Tx } from "./review-status.js";
 
+// Per-project access: a user's effective role on each reachable project
+// (direct membership or a group grant), read from the `project_access` view.
+export { listProjectGrants } from "./project-grants.js";
+export type { ProjectGrant } from "./project-grants.js";
+
 // Per-step diff pipeline (spec 2026-10-23): queue a step for a diff by bumping
 // its version, fail ONE step without aborting its run, heal an abort the old
 // whole-run pipeline wrote once every step has a verdict, and rebuild the
