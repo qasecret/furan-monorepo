@@ -19,6 +19,7 @@ export * from "./inbox.js";
 export * from "./dashboard-telemetry.js";
 export * from "./auto-rules.js";
 export * from "./roles.js";
+export * from "./project-access.js";
 export * from "./error.js";
 export * from "./review.js";
 export * from "./severity.js";
