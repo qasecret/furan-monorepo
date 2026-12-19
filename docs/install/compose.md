@@ -103,7 +103,7 @@ You now have everything needed to send your first snapshot: continue with [Send 
 
 ## Adding more admins or resetting a password
 
-Use the `seed-admin` CLI to add more admins, or to create the first one if you left the bootstrap settings out, and the `reset-password` CLI to recover an account.
+Use the `seed-admin` CLI to add more admins, or to create the first one if you left the bootstrap settings out (releases newer than v1.1.35), and the `reset-password` CLI to recover an account.
 
 Add another admin:
 
