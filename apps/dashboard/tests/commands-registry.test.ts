@@ -1,8 +1,12 @@
+import { can, type ProjectRole } from "@furan/shared-types";
 import { act, cleanup, render, renderHook } from "@testing-library/react";
-import { createElement, Fragment, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TestProjectRole } from "./project-role";
+
+import { VIEWER_COMMANDS } from "@/components/diff-viewer/useDiffViewerShortcuts";
 import { bindingOptions, formatKeys } from "@/lib/commands/keys";
 import { usePlatform } from "@/lib/commands/platform";
 import {
@@ -22,13 +26,21 @@ import type {
   CommandScope,
   KeyBinding,
 } from "@/lib/commands/types";
-import { canReviewRole, type ViewerRole } from "@/lib/roles";
+import type { ViewerRole } from "@/lib/roles";
 
-function withRole(role: ViewerRole) {
+function withRole(role: ViewerRole, projectRole: ProjectRole | null = "write") {
   return function RoleWrapper({ children }: { children: ReactNode }) {
-    return createElement(CommandRoleProvider, { role, children });
+    return createElement(
+      CommandRoleProvider,
+      { role, children: null },
+      createElement(TestProjectRole, { role: projectRole }),
+      children,
+    );
   };
 }
+
+const mayWrite = ({ projectRole }: CommandCtx) =>
+  can(projectRole, "project:write");
 
 function command(
   scope: CommandScope,
@@ -51,10 +63,10 @@ function command(
 function mount(
   scope: CommandScope,
   commands: Command[],
-  role: ViewerRole = "editor",
+  projectRole: ProjectRole | null = "write",
 ) {
   return renderHook(() => useCommands(scope, commands, {}), {
-    wrapper: withRole(role),
+    wrapper: withRole("editor", projectRole),
   });
 }
 
@@ -87,7 +99,10 @@ describe("command registry", () => {
     const resolved = resolveCommands();
     expect(resolved.map((r) => r.command.id)).toEqual(["review.approve"]);
     expect(resolved[0]?.scope).toBe("viewer");
-    expect(resolved[0]?.ctx()).toEqual({ role: "editor" });
+    expect(resolved[0]?.ctx()).toEqual({
+      role: "editor",
+      projectRole: "write",
+    });
 
     unmount();
     expect(useCommandRegistry.getState().entries).toHaveLength(0);
@@ -155,7 +170,9 @@ describe("command registry", () => {
     const [resolved] = resolveCommands();
     expect(resolved).toBeDefined();
     await resolved!.command.run(resolved!.ctx());
-    expect(ran).toEqual([{ stepId: "s2", role: "editor" }]);
+    expect(ran).toEqual([
+      { stepId: "s2", role: "editor", projectRole: "write" },
+    ]);
 
     // Unregistering does re-render the subscriber.
     unmount();
@@ -165,20 +182,20 @@ describe("command registry", () => {
 
   it("allowed=false hides the command from resolveCommands", () => {
     const approve = command("viewer", "review.approve", ["a"], {
-      allowed: (ctx) => canReviewRole(ctx.role),
+      allowed: mayWrite,
     });
 
-    const guest = mount("viewer", [approve], "guest");
-    // Registered, but never resolved for a guest.
+    const reader = mount("viewer", [approve], "read");
+    // Registered, but never resolved for a Read member.
     expect(useCommandRegistry.getState().entries).toHaveLength(1);
     expect(resolveCommands()).toEqual([]);
     expect(resolveKeyMap(resolveCommands()).has("a")).toBe(false);
-    const guestView = renderHook(() => useRegisteredCommands(), {
-      wrapper: withRole("guest"),
+    const readerView = renderHook(() => useRegisteredCommands(), {
+      wrapper: withRole("editor", "read"),
     });
-    expect(guestView.result.current).toEqual([]);
-    guestView.unmount();
-    guest.unmount();
+    expect(readerView.result.current).toEqual([]);
+    readerView.unmount();
+    reader.unmount();
 
     // `allowed` is evaluated against the live ctx at every resolve, never
     // once at registration: the role flips while the registration stays.
@@ -186,18 +203,20 @@ describe("command registry", () => {
       useCommands("viewer", [approve], {});
       return null;
     }
-    const tree = (role: ViewerRole) =>
-      createElement(CommandRoleProvider, {
-        role,
-        children: createElement(Registrant),
-      });
-    const { rerender } = render(tree("editor"));
+    const tree = (role: ProjectRole) =>
+      createElement(
+        CommandRoleProvider,
+        { role: "editor", children: null },
+        createElement(TestProjectRole, { role }),
+        createElement(Registrant),
+      );
+    const { rerender } = render(tree("write"));
     const ids = () => resolveCommands().map((r) => r.command.id);
     const registered = useCommandRegistry.getState().entries;
     expect(ids()).toEqual(["review.approve"]);
-    rerender(tree("guest"));
+    rerender(tree("read"));
     expect(ids()).toEqual([]);
-    rerender(tree("editor"));
+    rerender(tree("write"));
     expect(ids()).toEqual(["review.approve"]);
     // No re-registration happened along the way.
     expect(useCommandRegistry.getState().entries).toBe(registered);
@@ -234,9 +253,9 @@ describe("command registry", () => {
     expect(storeChanges).not.toHaveBeenCalled();
   });
 
-  it("a subscriber rendered before the registrant follows a role change both ways", () => {
+  it("a subscriber rendered before the registrant follows a project role change both ways", () => {
     const approve = command("viewer", "review.approve", ["a"], {
-      allowed: (ctx) => canReviewRole(ctx.role),
+      allowed: mayWrite,
     });
     let listed: string[] = [];
     let hint: ReturnType<typeof useCommandKeys> | undefined;
@@ -251,33 +270,109 @@ describe("command registry", () => {
       useCommands("viewer", [approve], {});
       return null;
     }
-    const tree = (role: ViewerRole) =>
-      createElement(CommandRoleProvider, {
-        role,
-        children: createElement(
-          Fragment,
-          null,
-          createElement(Hints),
-          createElement(Registrant),
-        ),
-      });
+    const tree = (role: ProjectRole) =>
+      createElement(
+        CommandRoleProvider,
+        { role: "editor", children: null },
+        createElement(Hints),
+        createElement(Registrant),
+        createElement(TestProjectRole, { role }),
+      );
     const approveHint = {
       keys: [["A"]],
       ariaKeyShortcuts: "A",
       titleSuffix: " (A)",
     };
 
-    const { rerender } = render(tree("editor"));
+    const { rerender } = render(tree("write"));
     expect(listed).toEqual(["review.approve"]);
     expect(hint).toEqual(approveHint);
 
-    rerender(tree("guest"));
+    rerender(tree("read"));
     expect(listed).toEqual([]);
     expect(hint).toStrictEqual({ keys: [], titleSuffix: "" });
 
-    rerender(tree("editor"));
+    rerender(tree("write"));
     expect(listed).toEqual(["review.approve"]);
     expect(hint).toEqual(approveHint);
+  });
+
+  it('review.approve is not allowed when projectRole is "read" or null, and is for "write"', () => {
+    // The real command, as the diff viewer registers it.
+    const approve = VIEWER_COMMANDS.find((c) => c.id === "review.approve")!;
+    for (const [projectRole, allowed] of [
+      [null, false],
+      ["read", false],
+      ["write", true],
+      ["owner", true],
+    ] as const) {
+      const { unmount } = mount(
+        "viewer",
+        [approve as unknown as Command],
+        projectRole,
+      );
+      expect(
+        resolveCommands().map((r) => r.command.id),
+        `${projectRole}`,
+      ).toEqual(allowed ? ["review.approve"] : []);
+      unmount();
+    }
+  });
+
+  it("the project role is null until something provides it, whatever the global role", () => {
+    const seen = renderHook(
+      () => useCommands("viewer", [command("viewer", "v", ["v"])], {}),
+      {
+        wrapper: ({ children }: { children: ReactNode }) =>
+          createElement(CommandRoleProvider, { role: "owner", children }),
+      },
+    );
+    expect(resolveCommands()[0]?.ctx()).toEqual({
+      role: "owner",
+      projectRole: null,
+    });
+    seen.unmount();
+  });
+
+  it("the page's project wins over the current one while it is mounted, whichever is written first", () => {
+    const ctx = () => resolveCommands()[0]?.ctx().projectRole;
+    function Registrant() {
+      useCommands("viewer", [command("viewer", "v", ["v"])], {});
+      return null;
+    }
+    const tree = (
+      page: { projectId: string; role: ProjectRole | null } | null,
+      current: ProjectRole | null = "write",
+    ) =>
+      createElement(
+        CommandRoleProvider,
+        { role: "editor", children: null },
+        createElement(Registrant),
+        // The page's project layout is inside the protected layout: its
+        // effects run first.
+        page ? createElement(TestProjectRole, { key: "page", ...page }) : null,
+        createElement(TestProjectRole, { key: "current", role: current }),
+      );
+    const { rerender, unmount } = render(
+      tree({ projectId: "b", role: "read" }),
+    );
+    expect(ctx()).toBe("read");
+    rerender(tree(null));
+    expect(ctx()).toBe("write");
+    // A page whose role is unknown never falls back to the current project's.
+    rerender(tree({ projectId: "c", role: null }));
+    expect(ctx()).toBeNull();
+    // From one project's page to another's, and a role change in place.
+    rerender(tree({ projectId: "b", role: "write" }, "read"));
+    expect(ctx()).toBe("write");
+    rerender(tree({ projectId: "b", role: "read" }, "owner"));
+    expect(ctx()).toBe("read");
+    rerender(tree(null, "read"));
+    expect(ctx()).toBe("read");
+    unmount();
+    // Gone, both go: the next layout starts with nothing.
+    render(createElement(Registrant));
+    expect(ctx()).toBeNull();
   });
 
   it("CommandRoleProvider writes the role on its first client render", () => {
@@ -319,7 +414,7 @@ describe("command registry", () => {
     const at = (scope: CommandScope, id: string, keys: string[]) =>
       ({
         command: command(scope, id, keys),
-        ctx: () => ({ role: "editor" }),
+        ctx: () => ({ role: "editor", projectRole: "write" }),
         scope,
       }) satisfies ResolvedCommand;
     const cmds = [
@@ -636,13 +731,13 @@ describe("command registry", () => {
       "viewer",
       [
         command("viewer", "review.approve", ["a"], {
-          allowed: (ctx) => canReviewRole(ctx.role),
+          allowed: mayWrite,
         }),
       ],
-      "guest",
+      "read",
     );
     const { result } = renderHook(() => useCommandKeys("review.approve"), {
-      wrapper: withRole("guest"),
+      wrapper: withRole("editor", "read"),
     });
     expect(result.current).toStrictEqual({ keys: [], titleSuffix: "" });
   });

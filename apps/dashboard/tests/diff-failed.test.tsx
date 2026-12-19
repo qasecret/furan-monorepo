@@ -18,6 +18,7 @@ import { TRPCClientError } from "@trpc/client";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
+import { TestProjectRole } from "./project-role";
 import {
   callsTo,
   createBackend,
@@ -74,7 +75,7 @@ import {
 import { diffErrorCode, diffErrorCopy } from "@/lib/diff-error-copy";
 import { describeRefusal } from "@/lib/review/review-copy";
 import { parseReviewContext } from "@/lib/review-context";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole } from "@/lib/roles";
 import { trpc } from "@/lib/trpc";
 import { useRetryDiff } from "@/lib/use-retry-diff";
 
@@ -569,6 +570,7 @@ describe("a retry that takes its run out of the filtered list", () => {
     return render(
       <TrpcBackend backend={backend}>
         <CommandRoleProvider role="editor">
+          <TestProjectRole role="write" />
           <BatchPage projectId="p1" buildId="b1" canReview context={CLEAN} />
         </CommandRoleProvider>
       </TrpcBackend>,
@@ -974,23 +976,24 @@ describe("the palette", () => {
   }
 
   function Shell({
-    role = "editor",
+    projectRole = "write",
     children,
   }: {
-    role?: ViewerRole;
+    projectRole?: ProjectRole;
     children?: ReactNode;
   }) {
     return (
       <TrpcBackend backend={createBackend()}>
-        <CommandRoleProvider role={role}>
+        <CommandRoleProvider role="editor">
+          <TestProjectRole role={projectRole} />
           <CurrentProjectProvider
-            initialProjects={[{ id: "p1", name: "Acme" }]}
+            initialProjects={[{ id: "p1", name: "Acme", viewerRole: "write" }]}
             initialDefaultProjectId="p1"
           >
             <GlobalCommands />
             <CommandDispatcher />
             {children}
-            <CommandPalette userRole={role} userId="user-a" />
+            <CommandPalette userRole="editor" userId="user-a" />
           </CurrentProjectProvider>
         </CommandRoleProvider>
       </TrpcBackend>
@@ -1040,9 +1043,9 @@ describe("the palette", () => {
     await waitFor(() => expect(onRetryDiff).toHaveBeenCalledOnce());
   });
 
-  test("is not offered to a guest", async () => {
+  test("is not offered to a Read member, whatever their global role", async () => {
     render(
-      <Shell role="guest">
+      <Shell projectRole="read">
         <Viewer viewports={[]} onNextDiff={vi.fn()} onRetryDiff={vi.fn()} />
       </Shell>,
     );

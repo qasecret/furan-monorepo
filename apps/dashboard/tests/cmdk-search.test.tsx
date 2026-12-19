@@ -22,6 +22,7 @@ import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { expectNamesChosenRow } from "./palette-names";
+import { TestProjectRole } from "./project-role";
 import {
   callsTo,
   createBackend,
@@ -41,10 +42,7 @@ vi.mock("@/lib/review/use-review-mutations", () => ({
   useReviewMutations: () => ({ undo: undoMock }),
 }));
 
-import {
-  CurrentProjectProvider,
-  type ProjectListItem,
-} from "@/app/(protected)/_components/current-project-provider";
+import { CurrentProjectProvider } from "@/app/(protected)/_components/current-project-provider";
 import { CommandPalette } from "@/components/cmdk/command-palette";
 import { usePaletteStore } from "@/components/cmdk/use-command-palette";
 import {
@@ -63,11 +61,17 @@ import {
   useCommandRegistry,
 } from "@/lib/commands/registry";
 import { useUndoStore } from "@/lib/review/use-undo-store";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole, ViewerRole } from "@/lib/roles";
 
-const PROJECTS: ProjectListItem[] = [{ id: "p1", name: "Acme" }];
+/** A project as these tests name it; its role is the Shell's. */
+interface Project {
+  id: string;
+  name: string;
+}
+
+const PROJECTS: Project[] = [{ id: "p1", name: "Acme" }];
 /** Two projects and no default: there is no current project. */
-const TWO_PROJECTS: ProjectListItem[] = [
+const TWO_PROJECTS: Project[] = [
   { id: "p1", name: "Acme" },
   { id: "p2", name: "Beta" },
 ];
@@ -119,20 +123,27 @@ function serve() {
 
 function Shell({
   role = "editor",
+  projectRole = "owner",
   projects = PROJECTS,
   defaultProjectId = "p1",
   children,
 }: {
   role?: ViewerRole;
-  projects?: ProjectListItem[];
+  /** The viewer's role on every project here. */
+  projectRole?: ProjectRole;
+  projects?: Project[];
   defaultProjectId?: string | null;
   children?: ReactNode;
 }) {
   return (
     <TrpcBackend backend={backend}>
       <CommandRoleProvider role={role}>
+        <TestProjectRole role={projectRole} />
         <CurrentProjectProvider
-          initialProjects={projects}
+          initialProjects={projects.map((p) => ({
+            ...p,
+            viewerRole: projectRole,
+          }))}
           initialDefaultProjectId={defaultProjectId}
         >
           <GlobalCommands />

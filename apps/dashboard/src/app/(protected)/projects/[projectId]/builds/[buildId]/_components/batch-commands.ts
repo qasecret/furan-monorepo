@@ -1,6 +1,6 @@
 import { LIST_ITEM } from "@/lib/commands/guard";
 import type { Command, CommandCtx } from "@/lib/commands/types";
-import { canReviewRole } from "@/lib/roles";
+import { can } from "@/lib/roles";
 
 /**
  * What the batch list's commands act on: the list's live state, handed to
@@ -68,7 +68,8 @@ export const BATCH_LIST = `[${BATCH_LIST_ATTR}]`;
 export const BATCH_ITEM = `${BATCH_LIST} ${LIST_ITEM}`;
 
 const hasItems = ({ itemCount }: BatchCtx) => itemCount > 0;
-const mayReview = ({ role }: CommandCtx) => canReviewRole(role);
+const mayReview = ({ projectRole }: CommandCtx) =>
+  can(projectRole, "project:write");
 
 /**
  * Spec §4.3: the batch list's commands, ids and labels verbatim, in the order

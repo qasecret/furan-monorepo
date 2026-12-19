@@ -22,15 +22,18 @@ vi.mock("@/components/tour/page-tour", () => ({
 // The viewer, as the server reads it for the request.
 const session = vi.hoisted(() => ({
   id: "u1" as string | null,
+  /** The global role, which decides nothing here. */
   role: "editor" as string,
 }));
-vi.mock("@/lib/get-viewer", async () => {
-  const roles =
-    await vi.importActual<typeof import("@/lib/roles")>("@/lib/roles");
-  return {
-    ...roles,
-    getViewer: vi.fn(async () => ({ id: session.id, role: session.role })),
-  };
+vi.mock("@/lib/get-viewer", () => ({
+  getViewer: vi.fn(async () => ({ id: session.id, role: session.role })),
+}));
+// The project, with the viewer's role on it.
+const getProject = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/get-project", () => ({ getProject }));
+const projectWith = (viewerRole: string) => ({
+  status: 200,
+  data: { id: "p1", name: "Acme", viewerRole },
 });
 
 import CheckpointPage from "@/app/(protected)/projects/[projectId]/runs/[runId]/checkpoints/[checkpointId]/page";
@@ -38,6 +41,8 @@ import CheckpointPage from "@/app/(protected)/projects/[projectId]/runs/[runId]/
 beforeEach(() => {
   session.id = "u1";
   session.role = "editor";
+  getProject.mockReset();
+  getProject.mockResolvedValue(projectWith("write"));
 });
 afterEach(() => {
   cleanup();
@@ -103,20 +108,32 @@ describe("checkpoint page", () => {
     });
   });
 
-  test("hands the viewer canReview from the server's role", async () => {
+  test("hands the viewer canReview from their role on this project, whatever their global role", async () => {
     // R14: decided on the server, so the first paint already has (or has
     // not) the decision buttons.
-    for (const [role, canReview] of [
-      ["guest", false],
-      ["editor", true],
-      ["admin", true],
-      ["owner", true],
+    for (const [role, projectRole, canReview] of [
+      ["guest", "read", false],
+      ["editor", "read", false],
+      ["editor", "write", true],
+      ["editor", "owner", true],
+      ["admin", "owner", true],
+      ["owner", "owner", true],
     ] as const) {
       session.role = role;
+      getProject.mockResolvedValue(projectWith(projectRole));
       const props = await renderPage();
-      expect(props.canReview, role).toBe(canReview);
+      expect(props.canReview, `${role} / ${projectRole}`).toBe(canReview);
+      expect(getProject).toHaveBeenLastCalledWith("p1");
       cleanup();
     }
+  });
+
+  test("a project role that could not be read is no right to review", async () => {
+    getProject.mockRejectedValue(new Error("network"));
+    expect((await renderPage()).canReview).toBe(false);
+    cleanup();
+    getProject.mockResolvedValue({ status: 500, data: null });
+    expect((await renderPage()).canReview).toBe(false);
   });
 
   test("hands the viewer the user's id, for their saved preferences", async () => {

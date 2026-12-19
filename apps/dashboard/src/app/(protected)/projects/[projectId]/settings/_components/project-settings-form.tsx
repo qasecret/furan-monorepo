@@ -38,7 +38,12 @@ import {
 } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
-import { isAtLeastAdmin, type ViewerRole } from "@/lib/roles";
+import {
+  can,
+  isAtLeastAdmin,
+  type ProjectRole,
+  type ViewerRole,
+} from "@/lib/roles";
 import { trpc } from "@/lib/trpc";
 
 /**
@@ -651,10 +656,17 @@ const TABS: ReadonlyArray<{
 
 interface Props {
   projectId: string;
+  /** The global role: the Visual-AI provider settings are admin-only. */
   userRole: ViewerRole;
+  /** The role on this project: only its Owner may save. */
+  projectRole: ProjectRole | null;
 }
 
-export function ProjectSettingsForm({ projectId, userRole }: Props) {
+export function ProjectSettingsForm({
+  projectId,
+  userRole,
+  projectRole,
+}: Props) {
   const utils = trpc.useUtils();
   const {
     data: project,
@@ -729,7 +741,7 @@ export function ProjectSettingsForm({ projectId, userRole }: Props) {
     },
   });
 
-  const isGuest = userRole === "guest";
+  const viewOnly = !can(projectRole, "project:configure");
 
   if (isLoading) {
     return <div className="text-sm text-fg-secondary">Loading settings…</div>;
@@ -970,7 +982,7 @@ export function ProjectSettingsForm({ projectId, userRole }: Props) {
                   <EngineKnobsEditor
                     engine={form.watch("imageComparison")}
                     form={form}
-                    disabled={isGuest}
+                    disabled={viewOnly}
                     canEditProvider={isAtLeastAdmin(userRole)}
                     hasApiKey={project.hasVlmApiKey}
                   />
@@ -1101,10 +1113,10 @@ export function ProjectSettingsForm({ projectId, userRole }: Props) {
                   )}
                   <Button
                     type="submit"
-                    disabled={isGuest || update.isPending}
+                    disabled={viewOnly || update.isPending}
                     title={
-                      isGuest
-                        ? "Guests can't modify project settings"
+                      viewOnly
+                        ? "Only a project Owner can change these settings."
                         : undefined
                     }
                     data-testid="save-button"
@@ -1120,7 +1132,7 @@ export function ProjectSettingsForm({ projectId, userRole }: Props) {
               <div className="space-y-6">
                 <MergeBaselinesPanel
                   projectId={projectId}
-                  userRole={userRole}
+                  projectRole={projectRole}
                 />
                 <VariationsList projectId={projectId} />
               </div>

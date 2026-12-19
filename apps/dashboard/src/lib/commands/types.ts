@@ -1,4 +1,4 @@
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole, ViewerRole } from "@/lib/roles";
 
 /** The pages that register their own commands. One is mounted at a time. */
 export type PageScope = "batches" | "batch" | "viewer";
@@ -51,11 +51,21 @@ export type Platform = "mac" | "other";
 
 /**
  * What every command sees when it is checked or run. A scope extends it with
- * its own live state (the current step, the focused row…); the role comes
- * from `CommandRoleProvider`.
+ * its own live state (the current step, the focused row…); the roles come
+ * from the registry.
  */
 export interface CommandCtx {
+  /**
+   * The global role, from `CommandRoleProvider`. For the admin pages and
+   * commands only.
+   */
   role: ViewerRole;
+  /**
+   * The role on the project on screen, from `CommandProjectRole`: what a
+   * command that changes a project's data is `allowed` by. Null while it is
+   * not known, or with no project: such a command is then not allowed.
+   */
+  projectRole: ProjectRole | null;
 }
 
 /**

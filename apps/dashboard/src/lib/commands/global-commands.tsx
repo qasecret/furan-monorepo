@@ -12,7 +12,7 @@ import { useShortcutsSheet } from "@/components/shortcuts/use-shortcuts-sheet";
 import { useTourOptional } from "@/components/tour/tour-context";
 import { useReviewMutations } from "@/lib/review/use-review-mutations";
 import { useUndoStore } from "@/lib/review/use-undo-store";
-import { canReviewRole, isAtLeastAdmin } from "@/lib/roles";
+import { can, isAtLeastAdmin } from "@/lib/roles";
 
 /** What the global commands read when they run: the layout's live state. */
 interface GlobalCtx extends CommandCtx {
@@ -76,8 +76,9 @@ const GLOBAL_COMMANDS: Command<GlobalCtx>[] = [
     scope: "global",
     // In the viewer's hint bar (spec §4.4), with the viewer's own keys.
     primary: true,
-    // It takes back a review decision: a role that can't review has none.
-    allowed: ({ role }) => canReviewRole(role),
+    // It takes back a review decision: a project role that can't review has
+    // none, even one lowered since the decision was made.
+    allowed: ({ projectRole }) => can(projectRole, "project:write"),
     // Only while this session has an action to take back: the palette lists
     // it then, and the `?` sheet shows it as not available otherwise.
     enabled: () => useUndoStore.getState().stack.length > 0,

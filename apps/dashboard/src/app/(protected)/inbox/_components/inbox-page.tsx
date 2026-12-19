@@ -19,7 +19,10 @@ import {
 import { StatusChips } from "./status-chips";
 import { useUrlText } from "./use-url-text";
 
-import { useCurrentProject } from "@/app/(protected)/_components/current-project-provider";
+import {
+  useCurrentProject,
+  useProjectRole,
+} from "@/app/(protected)/_components/current-project-provider";
 import { NoCurrentProject } from "@/app/(protected)/_components/no-current-project";
 import { Button } from "@/components/ui/button";
 import { DisabledAwareButton } from "@/components/ui/disabled-aware-button";
@@ -42,6 +45,7 @@ import {
   useReviewContext,
   type ReviewContext,
 } from "@/lib/review-url";
+import { can } from "@/lib/roles";
 import { trpc, type RouterOutputs } from "@/lib/trpc";
 
 type BuildRow = RouterOutputs["builds"]["list"]["items"][number];
@@ -88,6 +92,8 @@ const FILTERED_START_LIMIT = 100;
  */
 export function InboxPage({ context }: Props) {
   const { currentProjectId } = useCurrentProject();
+  // Below Write (or with the role unknown) there is no reviewing to start.
+  const canReview = can(useProjectRole(), "project:write");
   const router = useRouter();
   const utils = trpc.useUtils();
   const [, setContext] = useReviewContext();
@@ -187,7 +193,7 @@ export function InboxPage({ context }: Props) {
     limit: FILTERED_START_LIMIT,
   };
   const filteredPending = trpc.builds.list.useQuery(filteredInput, {
-    enabled: !!currentProjectId && filtered,
+    enabled: !!currentProjectId && filtered && canReview,
   });
   const filteredRows = useMemo(
     () =>
@@ -315,7 +321,7 @@ export function InboxPage({ context }: Props) {
     open: () => {
       if (cursorRow) router.push(rowHref(cursorRow));
     },
-    canStart: !!currentProjectId && !startDisabled,
+    canStart: canReview && !!currentProjectId && !startDisabled,
     start: startReviewing,
     focusSearch: () => searchRef.current?.focus(),
     show: (status) => setContext({ status }),
@@ -383,25 +389,27 @@ export function InboxPage({ context }: Props) {
                 />
                 Refresh
               </Button>
-              <DisabledAwareButton
-                variant="default"
-                testId="inbox-start-reviewing"
-                className="h-9 gap-2"
-                disabled={startDisabled}
-                reason={startReason}
-                ariaKeyShortcuts={startKeys.ariaKeyShortcuts}
-                title={
-                  startKeys.titleSuffix
-                    ? `Start reviewing${startKeys.titleSuffix}`
-                    : undefined
-                }
-                onClick={() => void startReviewing()}
-              >
-                <Play className="h-4 w-4" aria-hidden />
-                {total === undefined
-                  ? "Start reviewing"
-                  : `Start reviewing (${totalLabel})`}
-              </DisabledAwareButton>
+              {canReview && (
+                <DisabledAwareButton
+                  variant="default"
+                  testId="inbox-start-reviewing"
+                  className="h-9 gap-2"
+                  disabled={startDisabled}
+                  reason={startReason}
+                  ariaKeyShortcuts={startKeys.ariaKeyShortcuts}
+                  title={
+                    startKeys.titleSuffix
+                      ? `Start reviewing${startKeys.titleSuffix}`
+                      : undefined
+                  }
+                  onClick={() => void startReviewing()}
+                >
+                  <Play className="h-4 w-4" aria-hidden />
+                  {total === undefined
+                    ? "Start reviewing"
+                    : `Start reviewing (${totalLabel})`}
+                </DisabledAwareButton>
+              )}
             </>
           }
         />

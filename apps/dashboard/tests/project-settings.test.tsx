@@ -4,7 +4,7 @@
  * without a real backend.
  *
  * Spec D4 acceptance: form pre-populates, Save submits the update
- * mutation with the form values, and guests see a disabled Save with
+ * mutation with the form values, and anyone below project Owner sees a disabled Save with
  * a tooltip explanation.
  */
 import {
@@ -100,7 +100,13 @@ afterEach(() => {
 
 describe("ProjectSettingsForm", () => {
   test("pre-populates inputs from the trpc.projects.getById response", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="editor" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="owner"
+      />,
+    );
     const nameInput = (await screen.findByTestId(
       "name-input",
     )) as HTMLInputElement;
@@ -129,7 +135,13 @@ describe("ProjectSettingsForm", () => {
   });
 
   test("submit calls trpc.projects.update.mutate with edited values", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="editor" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="owner"
+      />,
+    );
 
     const nameInput = await screen.findByTestId("name-input");
     fireEvent.input(nameInput, { target: { value: "Renamed project" } });
@@ -165,18 +177,30 @@ describe("ProjectSettingsForm", () => {
     // onValueChange("") before SelectItems register. The form filters
     // that empty string and EngineKnobsEditor short-circuits, so the
     // pixelmatch knobs panel must still render.
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="editor" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="owner"
+      />,
+    );
     expect(await screen.findByTestId("engine-knobs-pixelmatch")).toBeTruthy();
     expect(screen.getByTestId("engine-pixelmatch-threshold")).toBeTruthy();
   });
 
-  test("guest sees Save button disabled with an explanatory tooltip", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="guest" />);
+  test("below project Owner the Save button is disabled with an explanatory tooltip", async () => {
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="write"
+      />,
+    );
     const save = (await screen.findByTestId(
       "save-button",
     )) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
-    expect(save.title).toBe("Guests can't modify project settings");
+    expect(save.title).toBe("Only a project Owner can change these settings.");
 
     fireEvent.click(save);
     // Disabled buttons should not invoke the mutation.
@@ -184,7 +208,13 @@ describe("ProjectSettingsForm", () => {
   });
 
   test("Save shows a success toast on a valid submit", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="editor" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="owner"
+      />,
+    );
 
     const nameInput = await screen.findByTestId("name-input");
     fireEvent.input(nameInput, { target: { value: "Renamed project" } });
@@ -198,7 +228,13 @@ describe("ProjectSettingsForm", () => {
   });
 
   test("submitting with an invalid value on an inactive tab switches back to it", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="editor" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="owner"
+      />,
+    );
 
     // The "Basics" tab is active by default; its name field is visible.
     const nameInput = await screen.findByTestId("name-input");
@@ -254,7 +290,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
     screen.getByTestId("image-config-textarea") as HTMLTextAreaElement;
 
   test("admin: the key is never pre-filled; the panel says one is configured", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="admin" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="admin"
+        projectRole="owner"
+      />,
+    );
     const key = (await screen.findByTestId(
       "vlm-api-key-input",
     )) as HTMLInputElement;
@@ -268,7 +310,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
   });
 
   test("admin: a typed key is sent on save but never shown in the JSON textarea", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="admin" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="admin"
+        projectRole="owner"
+      />,
+    );
     const key = await screen.findByTestId("vlm-api-key-input");
     fireEvent.change(key, { target: { value: "sk-typed-new-key" } });
     expect(textarea().value).not.toContain("sk-typed-new-key");
@@ -283,7 +331,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
   });
 
   test("admin: saving without touching the key omits apiKey (the server keeps it)", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="admin" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="admin"
+        projectRole="owner"
+      />,
+    );
     const nameInput = await screen.findByTestId("name-input");
     fireEvent.input(nameInput, { target: { value: "Renamed" } });
     fireEvent.click(screen.getByTestId("save-button"));
@@ -292,7 +346,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
   });
 
   test("admin: Remove key sends an explicit clear; Undo cancels it", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="admin" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="admin"
+        projectRole="owner"
+      />,
+    );
     fireEvent.click(await screen.findByTestId("vlm-api-key-remove"));
     expect(screen.getByTestId("vlm-api-key-status").textContent).toMatch(
       /removed when you save/i,
@@ -310,7 +370,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
 
   test("admin: no Remove button when no key is configured", async () => {
     getByIdReturn.data = { ...vlmProject, hasVlmApiKey: false };
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="admin" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="admin"
+        projectRole="owner"
+      />,
+    );
     const key = (await screen.findByTestId(
       "vlm-api-key-input",
     )) as HTMLInputElement;
@@ -322,7 +388,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
   });
 
   test("editor: provider + key controls are disabled with an explanation; other VLM knobs stay editable", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="editor" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="owner"
+      />,
+    );
     const provider = (await screen.findByTestId(
       "vlm-provider-select",
     )) as HTMLButtonElement;
@@ -340,7 +412,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
   });
 
   test("shows the server's admin-only rejection as readable text", async () => {
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="editor" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="editor"
+        projectRole="owner"
+      />,
+    );
     await screen.findByTestId("vlm-provider-select");
     updateOpts?.onError?.({ message: "vlm_provider_settings_admin_only" });
     expect(toast.error).toHaveBeenCalledWith(
@@ -350,7 +428,13 @@ describe("ProjectSettingsForm — Visual-AI provider settings (ADR-060)", () => 
 
   test("rejects a JSON config that isn't an object before calling the API", async () => {
     getByIdReturn.data = baseProject;
-    render(<ProjectSettingsForm projectId={PROJECT_ID} userRole="admin" />);
+    render(
+      <ProjectSettingsForm
+        projectId={PROJECT_ID}
+        userRole="admin"
+        projectRole="owner"
+      />,
+    );
     await screen.findByTestId("image-config-textarea");
     fireEvent.change(textarea(), { target: { value: "[1, 2]" } });
     fireEvent.click(screen.getByTestId("save-button"));

@@ -19,6 +19,8 @@ vi.mock("@/lib/trpc", () => {
   };
 });
 
+import { TestProjectRole } from "./project-role";
+
 import type { DiffStepper } from "@/components/diff-viewer/useDiffStepper";
 import { useDiffViewerShortcuts } from "@/components/diff-viewer/useDiffViewerShortcuts";
 import { useViewerStore } from "@/components/diff-viewer/useViewerStore";
@@ -51,8 +53,10 @@ function Viewer({
 }) {
   return (
     <CommandRoleProvider role="editor">
+      <TestProjectRole role="write" />
       {registered ? <Commands /> : null}
       <ViewerToolbar
+        canReview
         runId="r1"
         checkpointId="c1"
         stepper={stepper}

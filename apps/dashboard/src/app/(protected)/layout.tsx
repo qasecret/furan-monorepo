@@ -2,7 +2,11 @@ import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 
 import { AppShell } from "./_components/app-shell";
-import { CurrentProjectProvider } from "./_components/current-project-provider";
+import { CommandProjectRole } from "./_components/command-project-role";
+import {
+  CurrentProjectProvider,
+  type ProjectListItem,
+} from "./_components/current-project-provider";
 
 import { Providers } from "@/app/providers";
 import { CommandPalette } from "@/components/cmdk/command-palette";
@@ -25,15 +29,11 @@ interface Me {
   defaultProjectId: string | null;
 }
 
-interface ProjectApiItem {
-  id: string;
-  name: string;
-}
-
 /**
  * Mounts the AppShell + cmdk palette + themed Toaster once at the
  * protected-layout level so they're available on every authed page, with
- * the keyboard: the viewer's role for every command (`CommandRoleProvider`),
+ * the keyboard: the viewer's global role and their role on the current
+ * project for every command (`CommandRoleProvider`, `CommandProjectRole`),
  * the commands of every page (`GlobalCommands`), the one key listener
  * (`CommandDispatcher`) and the `?` sheet it opens (`ShortcutsSheet`).
  *
@@ -54,9 +54,9 @@ export default async function ProtectedLayout({
       status: 0,
       data: null as Me | null,
     })),
-    apiGet<ProjectApiItem[]>("/projects").catch(() => ({
+    apiGet<ProjectListItem[]>("/projects").catch(() => ({
       status: 0,
-      data: [] as ProjectApiItem[],
+      data: [] as ProjectListItem[],
     })),
   ]);
   // A valid JWT whose user was deactivated (or demoted to no access) now gets a
@@ -82,6 +82,7 @@ export default async function ProtectedLayout({
   const projects = (projectsRes.data ?? []).map((p) => ({
     id: p.id,
     name: p.name,
+    viewerRole: p.viewerRole,
   }));
 
   return (
@@ -91,6 +92,7 @@ export default async function ProtectedLayout({
           initialProjects={projects}
           initialDefaultProjectId={me.data?.defaultProjectId ?? null}
         >
+          <CommandProjectRole />
           <AppShell
             userRole={userRole}
             userEmail={userEmail}

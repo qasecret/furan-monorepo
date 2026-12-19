@@ -79,7 +79,7 @@ afterEach(() => {
 
 describe("MergeBaselinesPanel", () => {
   test("disables submit until both branches are picked + differ", async () => {
-    render(<MergeBaselinesPanel projectId={PROJECT_ID} userRole="editor" />);
+    render(<MergeBaselinesPanel projectId={PROJECT_ID} projectRole="write" />);
 
     const submit = screen.getByTestId(
       "merge-baselines-submit",
@@ -106,7 +106,7 @@ describe("MergeBaselinesPanel", () => {
   });
 
   test("submit calls projects.mergeBranchBaselines and routes to the build on success", async () => {
-    render(<MergeBaselinesPanel projectId={PROJECT_ID} userRole="editor" />);
+    render(<MergeBaselinesPanel projectId={PROJECT_ID} projectRole="write" />);
 
     fireEvent.click(screen.getByTestId("merge-from-branch"));
     fireEvent.click(screen.getByRole("option", { name: "feature/colors" }));
@@ -140,7 +140,7 @@ describe("MergeBaselinesPanel", () => {
   });
 
   test("runCount=0 surfaces an info toast and does NOT navigate", async () => {
-    render(<MergeBaselinesPanel projectId={PROJECT_ID} userRole="editor" />);
+    render(<MergeBaselinesPanel projectId={PROJECT_ID} projectRole="write" />);
 
     fireEvent.click(screen.getByTestId("merge-from-branch"));
     fireEvent.click(screen.getByRole("option", { name: "feature/colors" }));
@@ -161,8 +161,8 @@ describe("MergeBaselinesPanel", () => {
     expect(routerPush).not.toHaveBeenCalled();
   });
 
-  test("guest role disables both selects + the submit", () => {
-    render(<MergeBaselinesPanel projectId={PROJECT_ID} userRole="guest" />);
+  test("a Read member has both selects + the submit disabled", () => {
+    render(<MergeBaselinesPanel projectId={PROJECT_ID} projectRole="read" />);
     expect(
       (screen.getByTestId("merge-from-branch") as HTMLButtonElement).disabled,
     ).toBe(true);

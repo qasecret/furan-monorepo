@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   CurrentProjectProvider,
   useCurrentProject,
+  useProjectRole,
 } from "@/app/(protected)/_components/current-project-provider";
 
 let captured: ReturnType<typeof useCurrentProject> | null = null;
@@ -25,8 +26,8 @@ afterEach(() => {
 });
 
 const projects = [
-  { id: "a", name: "alpha" },
-  { id: "b", name: "beta" },
+  { id: "a", name: "alpha", viewerRole: "write" as const },
+  { id: "b", name: "beta", viewerRole: "read" as const },
 ];
 
 describe("CurrentProjectProvider", () => {
@@ -72,7 +73,7 @@ describe("CurrentProjectProvider", () => {
   test("falls back to the sole project when there's exactly one and no default", () => {
     render(
       <CurrentProjectProvider
-        initialProjects={[{ id: "solo", name: "Solo" }]}
+        initialProjects={[{ id: "solo", name: "Solo", viewerRole: "owner" }]}
         initialDefaultProjectId={null}
       >
         <Probe />
@@ -108,5 +109,41 @@ describe("CurrentProjectProvider", () => {
     expect(
       (captured as unknown as Record<string, unknown>).setCurrentProject,
     ).toBeUndefined();
+  });
+});
+
+describe("useProjectRole", () => {
+  function Role({ projectId }: { projectId?: string }) {
+    const role = useProjectRole(projectId);
+    return <span data-testid="role">{role ?? "unknown"}</span>;
+  }
+  const roleIn = (
+    list: typeof projects,
+    defaultId: string | null,
+    projectId?: string,
+  ) => {
+    render(
+      <CurrentProjectProvider
+        initialProjects={list}
+        initialDefaultProjectId={defaultId}
+      >
+        <Role projectId={projectId} />
+      </CurrentProjectProvider>,
+    );
+    const text = screen.getByTestId("role").textContent;
+    cleanup();
+    return text;
+  };
+
+  test("is the viewer's role on the current project, or on the one named", () => {
+    expect(roleIn(projects, "a")).toBe("write");
+    expect(roleIn(projects, "a", "b")).toBe("read");
+    expect(roleIn(projects, "b", "a")).toBe("write");
+  });
+
+  test("is null with no current project, and for a project that is not listed", () => {
+    expect(roleIn(projects, null)).toBe("unknown");
+    expect(roleIn(projects, "a", "elsewhere")).toBe("unknown");
+    expect(roleIn([], null)).toBe("unknown");
   });
 });

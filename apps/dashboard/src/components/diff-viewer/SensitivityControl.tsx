@@ -42,6 +42,8 @@ interface Props {
   runOverride: number | null | undefined;
   /** Project default. 0-1 fraction. May be undefined while the project query loads. */
   projectThreshold: number | null | undefined;
+  /** False: the threshold is only shown, with nothing to change it. */
+  canReview: boolean;
 }
 
 function pctOf(fraction: number | null | undefined): number {
@@ -68,10 +70,12 @@ export function SensitivityControl({
   runId,
   runOverride,
   projectThreshold,
+  canReview,
 }: Props) {
   const effective = runOverride ?? projectThreshold ?? 0;
   const effectivePct = pctOf(effective);
   const isCustom = runOverride != null;
+  const label = `Sensitivity: ${effectivePct}%${isCustom ? " ✱" : ""}`;
 
   const utils = trpc.useUtils();
   const mutation = trpc.runs.setDiffThresholdOverride.useMutation({
@@ -106,6 +110,18 @@ export function SensitivityControl({
     setOpen(false);
   };
 
+  if (!canReview) {
+    return (
+      <span
+        className="px-2 py-1 text-xs text-fg-secondary"
+        data-testid="sensitivity-value"
+        title="Per-run diff sensitivity"
+      >
+        {label}
+      </span>
+    );
+  }
+
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <DropdownMenuTrigger asChild>
@@ -116,7 +132,7 @@ export function SensitivityControl({
           data-testid="sensitivity-trigger"
           title="Per-run diff sensitivity"
         >
-          Sensitivity: {effectivePct}%{isCustom ? " ✱" : ""}
+          {label}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent

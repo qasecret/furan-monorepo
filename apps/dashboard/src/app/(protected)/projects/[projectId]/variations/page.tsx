@@ -8,7 +8,6 @@ import { PageTour } from "@/components/tour/page-tour";
 import { Card } from "@/components/ui/card";
 import { PageContainer } from "@/components/ui/page-container";
 import { getProject } from "@/lib/get-project";
-import { getViewerRole } from "@/lib/get-viewer";
 
 export const metadata: Metadata = { title: "Variations" };
 
@@ -63,14 +62,15 @@ export default async function ProjectVariationsPage({
     );
   }
 
-  const userRole = await getViewerRole();
-
   return (
     <PageContainer>
       <div className="space-y-4">
         <PageTour pageId="variations-index" steps={VARIATIONS_PAGE_TOUR} />
         <div id="variations-merge-panel">
-          <MergeBaselinesPanel projectId={projectId} userRole={userRole} />
+          <MergeBaselinesPanel
+            projectId={projectId}
+            projectRole={project.data.viewerRole}
+          />
         </div>
         <VariationsList projectId={projectId} />
       </div>

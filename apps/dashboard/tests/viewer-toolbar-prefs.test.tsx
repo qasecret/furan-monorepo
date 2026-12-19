@@ -79,7 +79,7 @@ afterEach(() => {
 
 describe("ViewerToolbar's opacity slider", () => {
   test("a drag shows each value live and writes once, on release", () => {
-    render(<ViewerToolbar runId="r1" checkpointId="c1" />);
+    render(<ViewerToolbar canReview runId="r1" checkpointId="c1" />);
     const track = opacityTrack();
     // The slider has the pointer for the whole drag.
     vi.spyOn(HTMLElement.prototype, "hasPointerCapture").mockReturnValue(true);
@@ -100,7 +100,7 @@ describe("ViewerToolbar's opacity slider", () => {
 
 describe("ViewerToolbar's opacity slider is named (R29)", () => {
   test("the slider, its thumb, is named Overlay opacity, as its label on screen reads", () => {
-    render(<ViewerToolbar runId="r1" checkpointId="c1" />);
+    render(<ViewerToolbar canReview runId="r1" checkpointId="c1" />);
     const slider = screen.getByRole("slider", { name: "Overlay opacity" });
     expect(slider.getAttribute("aria-valuenow")).toBe("50");
     expect(screen.getByTestId("opacity-slider-wrap").textContent).toContain(

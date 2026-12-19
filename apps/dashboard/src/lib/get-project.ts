@@ -1,11 +1,14 @@
 import { cache } from "react";
 
 import { apiGet } from "./api-client";
+import type { ProjectRole } from "./roles";
 
 export interface ProjectSummary {
   id: string;
   name: string;
   mainBranchName?: string;
+  /** The viewer's role on this project (admins: "owner", guests: "read"). */
+  viewerRole: ProjectRole;
 }
 
 /**

@@ -33,6 +33,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
+import { TestProjectRole } from "./project-role";
 import { createBackend, TrpcBackend, type Backend } from "./trpc-backend";
 
 import { BatchPage } from "@/app/(protected)/projects/[projectId]/builds/[buildId]/_components/batch-page";
@@ -179,6 +180,7 @@ describe("BatchPage keyboard decisions, with the real review hook", () => {
     render(
       <TrpcBackend backend={backend}>
         <CommandRoleProvider role="editor">
+          <TestProjectRole role="write" />
           <GlobalCommands />
           <CommandDispatcher />
           <BatchPage
@@ -271,6 +273,7 @@ describe("BatchPage keyboard decisions, with the real review hook", () => {
     render(
       <TrpcBackend backend={backend}>
         <CommandRoleProvider role="editor">
+          <TestProjectRole role="write" />
           <GlobalCommands />
           <CommandDispatcher />
           <BatchPage

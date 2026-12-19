@@ -62,7 +62,12 @@ const baseProps = {
 describe("TestInfoSidebar", () => {
   test("INFO tab shows the summary stat cards (pixel diff / regions / severity)", () => {
     render(
-      <TestInfoSidebar {...baseProps} pixelDiffPercent={1.18} regions={[]} />,
+      <TestInfoSidebar
+        canReview
+        {...baseProps}
+        pixelDiffPercent={1.18}
+        regions={[]}
+      />,
     );
     expect(screen.getByTestId("info-stat-cards")).toBeDefined();
     expect(screen.getByText("1.18%")).toBeDefined();
@@ -74,10 +79,12 @@ describe("TestInfoSidebar", () => {
     const card = () =>
       screen.getByText("Pixel diff").previousElementSibling?.textContent;
     const { rerender } = render(
-      <TestInfoSidebar {...baseProps} pixelDiffPercent={0} />,
+      <TestInfoSidebar canReview {...baseProps} pixelDiffPercent={0} />,
     );
     expect(card()).toBe("0.00%");
-    rerender(<TestInfoSidebar {...baseProps} pixelDiffPercent={null} />);
+    rerender(
+      <TestInfoSidebar canReview {...baseProps} pixelDiffPercent={null} />,
+    );
     expect(card()).toBe("—");
   });
 
@@ -102,6 +109,7 @@ describe("TestInfoSidebar", () => {
     (label, sev, severities) => {
       render(
         <TestInfoSidebar
+          canReview
           {...baseProps}
           regions={severities.map((s, i) => region(`r${i}`, s))}
         />,
@@ -114,7 +122,7 @@ describe("TestInfoSidebar", () => {
   );
 
   test("INFO tab shows test details / environment / execution + region list", () => {
-    render(<TestInfoSidebar {...baseProps} />);
+    render(<TestInfoSidebar canReview {...baseProps} />);
     expect(screen.getByText("Pricing Page")).toBeDefined();
     expect(screen.getByText("1/2 Monthly Plans")).toBeDefined();
     expect(screen.getByText("Strict")).toBeDefined(); // match is capitalized
@@ -127,20 +135,20 @@ describe("TestInfoSidebar", () => {
   });
 
   test("null metadata values fall back to an em dash", () => {
-    render(<TestInfoSidebar {...baseProps} os={null} match={null} />);
+    render(<TestInfoSidebar canReview {...baseProps} os={null} match={null} />);
     // OS (val) and Match (cap) both render "—"; nothing else is null.
     expect(screen.getAllByText("—").length).toBe(2);
   });
 
   test("COMMENTS tab embeds the comment editor and hides the region list", () => {
-    render(<TestInfoSidebar {...baseProps} />);
+    render(<TestInfoSidebar canReview {...baseProps} />);
     fireEvent.click(screen.getByTestId("info-tab-comments"));
     expect(screen.getByTestId("comment-panel").textContent).toBe("embedded");
     expect(screen.queryByTestId("region-list-panel")).toBeNull();
   });
 
   test("is the rail's content: no landmark or fixed width of its own (InfoRail holds it)", () => {
-    const { container } = render(<TestInfoSidebar {...baseProps} />);
+    const { container } = render(<TestInfoSidebar canReview {...baseProps} />);
     expect(container.querySelector("aside")).toBeNull();
     expect(screen.queryByRole("complementary")).toBeNull();
     expect(container.querySelector(".w-80")).toBeNull();
@@ -152,7 +160,7 @@ describe("TestInfoSidebar", () => {
     useViewerPrefs.setState({
       prefs: { ...DEFAULT_VIEWER_PREFS, railTab: "history" },
     });
-    render(<TestInfoSidebar {...baseProps} />);
+    render(<TestInfoSidebar canReview {...baseProps} />);
     const tab = (id: string) => screen.getByTestId(`info-tab-${id}`);
     expect(tab("history").getAttribute("aria-pressed")).toBe("true");
     expect(tab("info").getAttribute("aria-pressed")).toBe("false");
@@ -164,7 +172,7 @@ describe("TestInfoSidebar", () => {
   });
 
   test("HISTORY tab explains itself when the checkpoint has no variation", () => {
-    render(<TestInfoSidebar {...baseProps} testVariationId={null} />);
+    render(<TestInfoSidebar canReview {...baseProps} testVariationId={null} />);
     fireEvent.click(screen.getByTestId("info-tab-history"));
     expect(
       screen.getByText(/History will appear once a baseline/i),

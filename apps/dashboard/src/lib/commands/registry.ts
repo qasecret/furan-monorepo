@@ -26,14 +26,14 @@ import { usePlatform } from "./platform";
 import { useSingleKeyShortcuts } from "./prefs";
 import type { Command, CommandCtx, CommandScope, KeyBinding } from "./types";
 
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole, ViewerRole } from "@/lib/roles";
 
 /** A registered command with the live ctx of the component that registered it. */
 export interface ResolvedCommand {
   command: Command;
   /**
    * Reads the registrant's ctx as of its latest render, with the registry's
-   * current role.
+   * current roles.
    */
   ctx: () => CommandCtx;
   /** The scope it was registered in. */
@@ -56,19 +56,34 @@ interface RegistryState {
    * component renders first. "guest" (least privilege) until a provider sets it.
    */
   role: ViewerRole;
+  /**
+   * The viewer's role on their current project, and on the project whose page
+   * is on screen: `useProvideProjectRole` writes each. Undefined: no
+   * project's page is on screen, so commands read the current project's.
+   * A page whose role is unknown (null) never falls back to it.
+   */
+  currentProjectRole: ProjectRole | null;
+  pageProject: { projectId: string; role: ProjectRole | null } | undefined;
 }
 
 /**
- * Every mounted registrant's commands, and the role they are checked
+ * Every mounted registrant's commands, and the roles they are checked
  * against. A scope may have several registrants (several components can call
  * `useCommands` for one scope); each call is its own entry. Registering,
- * unregistering and a role change write the store; a registrant's re-render
+ * unregistering and a change of role write the store; a registrant's re-render
  * never does.
  */
 export const useCommandRegistry = create<RegistryState>(() => ({
   entries: [],
   role: "guest",
+  currentProjectRole: null,
+  pageProject: undefined,
 }));
+
+/** The project role commands are checked against: the page's, else the current project's. */
+function projectRoleOf(s: RegistryState): ProjectRole | null {
+  return s.pageProject ? s.pageProject.role : s.currentProjectRole;
+}
 
 /** On a shared key the most specific scope wins. */
 const SCOPE_RANK: Record<CommandScope, number> = {
@@ -233,7 +248,38 @@ export function useViewerRole(): ViewerRole {
   return useContext(ViewerRoleContext);
 }
 
-/** The role commands are checked against. */
+/**
+ * Supplies the viewer's project role to every command's ctx while the caller
+ * is mounted: the role on the project whose page this is (`projectId`), or,
+ * with no `projectId`, on the viewer's current project, which applies while
+ * no project's page is on screen. Each writes, and clears, only its own.
+ *
+ * Both write in a layout effect, before paint and before a command registers
+ * (`useCommands` does in an effect), so a write command is never offered
+ * first and taken away after: until then the role is null and it is not
+ * allowed. A page showing something by project role reads its props or
+ * `useProjectRole`, which are right in the server render too.
+ */
+export function useProvideProjectRole(
+  projectId: string | undefined,
+  role: ProjectRole | null,
+): void {
+  useLayoutEffect(() => {
+    if (projectId === undefined) {
+      useCommandRegistry.setState({ currentProjectRole: role });
+      return () => useCommandRegistry.setState({ currentProjectRole: null });
+    }
+    const mine = { projectId, role };
+    useCommandRegistry.setState({ pageProject: mine });
+    return () =>
+      useCommandRegistry.setState((s) =>
+        // A page that replaced this one may have written already.
+        s.pageProject === mine ? { pageProject: undefined } : s,
+      );
+  }, [projectId, role]);
+}
+
+/** The global role commands are checked against. */
 export function useCommandRole(): ViewerRole {
   return useCommandRegistry((s) => s.role);
 }
@@ -244,24 +290,28 @@ export function useCommandRole(): ViewerRole {
  * - Commands are static per mount: they are read once, when it mounts.
  * - `ctx` is kept in a ref that every render refreshes, so `allowed`,
  *   `enabled` and `run` always see live state, and a re-render never touches
- *   the store. The role comes from the registry (`CommandRoleProvider`).
+ *   the store. The roles come from the registry (`CommandRoleProvider`,
+ *   `useProvideProjectRole`).
  * - Development throws, and production logs, when a command declares another
  *   scope or two commands of one scope (from any registrants) share a key.
  */
 export function useCommands<C extends CommandCtx>(
   scope: CommandScope,
   commands: Command<C>[],
-  ctx: Omit<C, "role">,
+  ctx: Omit<C, "role" | "projectRole">,
 ): void {
   const live = useRef(ctx);
   live.current = ctx;
 
   useEffect(() => {
-    const getCtx = () =>
-      ({
+    const getCtx = () => {
+      const registry = useCommandRegistry.getState();
+      return {
         ...live.current,
-        role: useCommandRegistry.getState().role,
-      }) as C;
+        role: registry.role,
+        projectRole: projectRoleOf(registry),
+      } as C;
+    };
     // `commands` is deliberately not a dependency: it is static per mount.
     return register(scope, commands as unknown as Command[], getCtx);
   }, [scope]);
@@ -358,15 +408,16 @@ export function winningBindings(
 
 /**
  * `resolveCommands()` for rendering. It re-renders on register, unregister
- * and a role change, never on a registrant's re-render. Its `allowed` is a
+ * and a change of either role, never on a registrant's re-render. Its `allowed` is a
  * snapshot from that render: use it to render, and resolve afresh
  * (`resolveCommands()`) when a key is pressed.
  */
 export function useRegisteredCommands(): ResolvedCommand[] {
   const entries = useCommandRegistry((s) => s.entries);
   const role = useCommandRole();
-  // `role` only invalidates the memo: `allowed` reads it through each ctx.
-  return useMemo(() => resolveEntries(entries), [entries, role]);
+  const projectRole = useCommandRegistry(projectRoleOf);
+  // The roles only invalidate the memo: `allowed` reads them through each ctx.
+  return useMemo(() => resolveEntries(entries), [entries, role, projectRole]);
 }
 
 export interface CommandKeys {

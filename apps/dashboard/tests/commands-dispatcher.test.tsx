@@ -25,6 +25,8 @@ vi.mock("tinykeys", async (importOriginal) => {
   return { ...actual, tinykeys: vi.fn(actual.tinykeys) };
 });
 
+import { TestProjectRole } from "./project-role";
+
 import { usePaletteStore } from "@/components/cmdk/use-command-palette";
 import { useShortcutsSheet } from "@/components/shortcuts/use-shortcuts-sheet";
 import { CommandDispatcher } from "@/lib/commands/dispatcher";
@@ -74,7 +76,7 @@ function Registrant({
 }: {
   scope: CommandScope;
   commands: Command<TestCtx>[];
-  ctx?: Omit<TestCtx, "role">;
+  ctx?: Omit<TestCtx, "role" | "projectRole">;
 }) {
   useCommands<TestCtx>(scope, commands, ctx);
   return null;
@@ -90,6 +92,7 @@ function Layout({
 }) {
   return (
     <CommandRoleProvider role={role}>
+      <TestProjectRole role="write" />
       <CommandDispatcher />
       {children}
     </CommandRoleProvider>
@@ -100,7 +103,7 @@ function Layout({
 function mount(
   scope: CommandScope,
   commands: Command<TestCtx>[],
-  ctx: Omit<TestCtx, "role"> = {},
+  ctx: Omit<TestCtx, "role" | "projectRole"> = {},
 ) {
   return render(<Registrant scope={scope} commands={commands} ctx={ctx} />);
 }

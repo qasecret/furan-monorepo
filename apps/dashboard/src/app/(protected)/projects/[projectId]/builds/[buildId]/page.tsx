@@ -5,10 +5,10 @@ import { BatchPage } from "./_components/batch-page";
 
 import { Card } from "@/components/ui/card";
 import { getProject } from "@/lib/get-project";
-import { canReviewRole, getViewerRole } from "@/lib/get-viewer";
 // The pure module, never the `review-url` barrel: this is a server component,
 // and the barrel also re-exports the client hook.
 import { parseReviewContext } from "@/lib/review-context";
+import { can } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Build details" };
 export const dynamic = "force-dynamic";
@@ -49,7 +49,7 @@ export default async function BuildDetailPage({
     );
   }
 
-  const canReview = canReviewRole(await getViewerRole());
+  const canReview = can(project.data.viewerRole, "project:write");
 
   return (
     <BatchPage

@@ -24,6 +24,8 @@ vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
+import { TestProjectRole } from "./project-role";
+
 import {
   VIEWER_MODES,
   type ViewerMode,
@@ -489,6 +491,7 @@ describe("the viewer's mode keys read the effective mode (Task 10 M3)", () => {
   function mount(opts: Partial<ShortcutOptions> = {}) {
     render(
       <CommandRoleProvider role="editor">
+        <TestProjectRole role="write" />
         <CommandDispatcher />
         <Keys viewports={[]} {...opts} />
       </CommandRoleProvider>,

@@ -5,10 +5,11 @@ import { ProjectIdRow } from "./_components/project-id-row";
 import { ProjectSettingsForm } from "./_components/project-settings-form";
 
 import { Card } from "@/components/ui/card";
+import { Forbidden } from "@/components/ui/forbidden";
 import { PageContainer } from "@/components/ui/page-container";
 import { apiGet } from "@/lib/api-client";
 import { getProject } from "@/lib/get-project";
-import type { ViewerRole } from "@/lib/roles";
+import { can, type ViewerRole } from "@/lib/roles";
 
 export const metadata: Metadata = { title: "Settings" };
 export const dynamic = "force-dynamic";
@@ -49,6 +50,17 @@ export default async function ProjectSettingsPage({
     );
   }
 
+  if (!can(project.data.viewerRole, "project:configure")) {
+    return (
+      <PageContainer>
+        <Forbidden
+          title="403 — project Owner only"
+          description="Only a project Owner can change these settings."
+        />
+      </PageContainer>
+    );
+  }
+
   return (
     <PageContainer maxWidth="5xl">
       <div className="mb-6">
@@ -59,7 +71,11 @@ export default async function ProjectSettingsPage({
         </p>
         <ProjectIdRow projectId={projectId} />
       </div>
-      <ProjectSettingsForm projectId={projectId} userRole={me.data.role} />
+      <ProjectSettingsForm
+        projectId={projectId}
+        userRole={me.data.role}
+        projectRole={project.data.viewerRole}
+      />
     </PageContainer>
   );
 }

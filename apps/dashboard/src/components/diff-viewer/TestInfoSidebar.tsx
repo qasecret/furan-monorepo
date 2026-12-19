@@ -40,6 +40,8 @@ export interface TestInfoSidebarProps {
   currentBaselineKey: string | null;
   /** COMMENTS */
   runId: string;
+  /** The viewer may change the run's comment; false: they only read it. */
+  canReview: boolean;
 }
 
 const TABS: { id: RailTab; label: string; Icon: typeof Info }[] = [
@@ -197,6 +199,7 @@ export function TestInfoSidebar({
   testVariationId,
   currentBaselineKey,
   runId,
+  canReview,
 }: TestInfoSidebarProps) {
   const tab = useViewerPrefs((s) => s.prefs.railTab);
   const selectTab = (next: RailTab) => {
@@ -298,7 +301,12 @@ export function TestInfoSidebar({
 
         {tab === "comments" && (
           // One box per run: its error and its last save are that run's.
-          <RunCommentPanel key={runId} runId={runId} embedded />
+          <RunCommentPanel
+            key={runId}
+            runId={runId}
+            embedded
+            canReview={canReview}
+          />
         )}
       </div>
     </div>

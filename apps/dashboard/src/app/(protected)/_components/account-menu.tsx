@@ -3,7 +3,7 @@
 import { KeyRound, LogOut, Settings } from "lucide-react";
 import Link from "next/link";
 
-import { useCurrentProject } from "./current-project-provider";
+import { useCurrentProject, useProjectRole } from "./current-project-provider";
 import { logoutAction } from "./logout-action";
 
 import { tokenPageFor } from "@/components/onboarding/connect-sdk-card";
@@ -16,6 +16,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { roleStyle } from "@/lib/role-style";
+import { can } from "@/lib/roles";
 
 interface Props {
   email: string;
@@ -25,6 +26,9 @@ interface Props {
 
 export function AccountMenu({ email, initial, role }: Props) {
   const { currentProjectId } = useCurrentProject();
+  const projectRole = useProjectRole();
+  const showSettings =
+    currentProjectId !== null && can(projectRole, "project:configure");
   const tokenPage = tokenPageFor(role);
   return (
     <DropdownMenu>
@@ -61,7 +65,7 @@ export function AccountMenu({ email, initial, role }: Props) {
             </Link>
           </DropdownMenuItem>
         )}
-        {currentProjectId && (
+        {showSettings && (
           <DropdownMenuItem asChild>
             <Link href={`/projects/${currentProjectId}/settings`}>
               <Settings className="mr-2 h-3.5 w-3.5 text-fg-muted" />
@@ -69,7 +73,7 @@ export function AccountMenu({ email, initial, role }: Props) {
             </Link>
           </DropdownMenuItem>
         )}
-        {(tokenPage || currentProjectId) && <DropdownMenuSeparator />}
+        {(tokenPage || showSettings) && <DropdownMenuSeparator />}
         <form action={logoutAction}>
           <DropdownMenuItem
             asChild

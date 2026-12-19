@@ -18,6 +18,7 @@ import {
 } from "vitest";
 
 import { fake } from "./pixi-fake";
+import { TestProjectRole } from "./project-role";
 
 vi.mock("pixi.js/unsafe-eval", () => ({}));
 vi.mock("pixi.js", async () => (await import("./pixi-fake")).pixiModule);
@@ -948,6 +949,7 @@ describe("the handle's keys are its own", () => {
   function Keyboard({ children }: { children: ReactNode }) {
     return (
       <CommandRoleProvider role="editor">
+        <TestProjectRole role="write" />
         <CommandDispatcher />
         {children}
       </CommandRoleProvider>

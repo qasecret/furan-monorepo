@@ -26,6 +26,7 @@ vi.mock("@/lib/review/use-review-mutations", () => ({
   useReviewMutations: () => ({ undo: undoMock }),
 }));
 
+import { TestProjectRole } from "./project-role";
 import { createBackend, TrpcBackend } from "./trpc-backend";
 
 import { CurrentProjectProvider } from "@/app/(protected)/_components/current-project-provider";
@@ -68,7 +69,7 @@ import {
   useCommandRegistry,
 } from "@/lib/commands/registry";
 import { useUndoStore } from "@/lib/review/use-undo-store";
-import type { ViewerRole } from "@/lib/roles";
+import type { ProjectRole } from "@/lib/roles";
 
 /**
  * The protected layout's keyboard: the role, the global commands (⌘Z, `?`,
@@ -76,14 +77,15 @@ import type { ViewerRole } from "@/lib/roles";
  * the registry.
  */
 function Keyboard({
-  role = "editor",
+  projectRole = "write",
   children,
 }: {
-  role?: ViewerRole;
+  projectRole?: ProjectRole | null;
   children?: ReactNode;
 }) {
   return (
-    <CommandRoleProvider role={role}>
+    <CommandRoleProvider role="editor">
+      <TestProjectRole role={projectRole} />
       <GlobalCommands />
       <CommandDispatcher />
       {children}
@@ -92,10 +94,15 @@ function Keyboard({
 }
 
 /** The viewer's hook on a page of the protected layout. */
-function mountViewer(opts: ShortcutOptions, role: ViewerRole = "editor") {
+function mountViewer(
+  opts: ShortcutOptions,
+  projectRole: ProjectRole | null = "write",
+) {
   return renderHook((props: ShortcutOptions) => useDiffViewerShortcuts(props), {
     initialProps: opts,
-    wrapper: ({ children }) => <Keyboard role={role}>{children}</Keyboard>,
+    wrapper: ({ children }) => (
+      <Keyboard projectRole={projectRole}>{children}</Keyboard>
+    ),
   });
 }
 
@@ -1139,7 +1146,7 @@ describe("the viewer's keys are registry commands", () => {
     }
   });
 
-  it("a guest gets no A / R binding and no hint", () => {
+  it("a Read member gets no A / R binding and no hint, nor does anyone before their project role is known", () => {
     const watched = spies();
     function Viewer({ opts }: { opts: ShortcutOptions }) {
       useDiffViewerShortcuts(opts);
@@ -1150,30 +1157,32 @@ describe("the viewer's keys are registry commands", () => {
       approve: useCommandKeys("review.approve"),
       reject: useCommandKeys("review.reject"),
     });
-    const guest = render(
-      <Keyboard role="guest">
-        <Viewer opts={{ viewports: [], ...watched }} />
-      </Keyboard>,
-    );
-    const { result } = renderHook(hints);
-    expect(result.current.approve).toEqual({ keys: [], titleSuffix: "" });
-    expect(result.current.reject).toEqual({ keys: [], titleSuffix: "" });
-    const ids = resolveCommands().map(({ command }) => command.id);
-    expect(ids).not.toContain("review.approve");
-    expect(ids).not.toContain("review.reject");
-    // Navigation is anyone's.
-    expect(ids).toContain("viewer.nextPending");
-    for (const key of ["a", "r", "x", "A", "R", "X"]) {
-      expect(press(key).defaultPrevented, key).toBe(false);
+    for (const projectRole of ["read", null] as const) {
+      const reader = render(
+        <Keyboard projectRole={projectRole}>
+          <Viewer opts={{ viewports: [], ...watched }} />
+        </Keyboard>,
+      );
+      const { result } = renderHook(hints);
+      expect(result.current.approve).toEqual({ keys: [], titleSuffix: "" });
+      expect(result.current.reject).toEqual({ keys: [], titleSuffix: "" });
+      const ids = resolveCommands().map(({ command }) => command.id);
+      expect(ids).not.toContain("review.approve");
+      expect(ids).not.toContain("review.reject");
+      // Navigation is anyone's.
+      expect(ids).toContain("viewer.nextPending");
+      for (const key of ["a", "r", "x", "A", "R", "X"]) {
+        expect(press(key).defaultPrevented, key).toBe(false);
+      }
+      expect(watched.onApprove).not.toHaveBeenCalled();
+      expect(watched.onReject).not.toHaveBeenCalled();
+      reader.unmount();
     }
-    expect(watched.onApprove).not.toHaveBeenCalled();
-    expect(watched.onReject).not.toHaveBeenCalled();
-    guest.unmount();
 
-    // Every role that reviews has both, with their hints.
-    for (const role of ["editor", "admin", "owner"] as const) {
+    // Every project role that reviews has both, with their hints.
+    for (const role of ["write", "owner"] as const) {
       const tree = render(
-        <Keyboard role={role}>
+        <Keyboard projectRole={role}>
           <Viewer opts={{ viewports: [], ...watched }} />
         </Keyboard>,
       );
@@ -1184,8 +1193,61 @@ describe("the viewer's keys are registry commands", () => {
       press("x");
       tree.unmount();
     }
-    expect(watched.onApprove).toHaveBeenCalledTimes(3);
-    expect(watched.onReject).toHaveBeenCalledTimes(3);
+    expect(watched.onApprove).toHaveBeenCalledTimes(2);
+    expect(watched.onReject).toHaveBeenCalledTimes(2);
+  });
+
+  it("only Write and up has the viewer's write commands: decisions, retry and the ignore-region editor", () => {
+    const WRITES = [
+      "review.approve",
+      "review.reject",
+      "viewer.retryDiff",
+      "editor.toggle",
+      "editor.delete",
+      "editor.copy",
+      "editor.paste",
+    ];
+    // Every way of looking stays.
+    const LOOKS = [
+      "viewer.prevStep",
+      "viewer.nextStep",
+      "viewer.nextPending",
+      "viewer.prevPending",
+      "viewer.nextRegion",
+      "viewer.prevRegion",
+      "viewer.prevViewport",
+      "viewer.nextViewport",
+      "viewer.difference",
+      "viewer.cycleMode",
+      "viewer.highlight",
+      "viewer.comments",
+      "viewer.rail.toggle",
+      "viewer.zoomIn",
+      "viewer.zoomOut",
+      "viewer.fit",
+      "viewer.escape",
+    ];
+    for (const [projectRole, writes] of [
+      [null, false],
+      ["read", false],
+      ["write", true],
+      ["owner", true],
+    ] as const) {
+      const { unmount } = mountViewer({ viewports: [] }, projectRole);
+      const ids = resolveCommands().map(({ command }) => command.id);
+      for (const id of WRITES) {
+        expect(ids.includes(id), `${projectRole}: ${id}`).toBe(writes);
+      }
+      expect(ids, `${projectRole}`).toEqual(expect.arrayContaining(LOOKS));
+      unmount();
+    }
+  });
+
+  it("i does not open the ignore-region editor for a Read member", () => {
+    useViewerStore.setState({ ignoreEditMode: "off" });
+    mountViewer({ viewports: [] }, "read");
+    expect(press("i").defaultPrevented).toBe(false);
+    expect(useViewerStore.getState().ignoreEditMode).toBe("off");
   });
 
   it("Esc in the Approve-pending dialog does not run viewer.escape; Esc in the done card does", () => {
@@ -1295,7 +1357,7 @@ describe("the viewer's keys are registry commands", () => {
       );
     }
     render(
-      <Keyboard role="editor">
+      <Keyboard>
         <Page />
       </Keyboard>,
     );
@@ -1426,7 +1488,7 @@ describe("the viewer's keys are registry commands", () => {
       return null;
     }
     render(
-      <Keyboard role="editor">
+      <Keyboard>
         <CurrentProjectProvider
           initialProjects={[]}
           initialDefaultProjectId={null}

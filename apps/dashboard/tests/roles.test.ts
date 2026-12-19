@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 
-import { canReviewRole, isAtLeastAdmin, isOwner } from "@/lib/roles";
+import { can, isAtLeastAdmin, isOwner } from "@/lib/roles";
 
 describe("isAtLeastAdmin", () => {
   test("true for admin and owner", () => {
@@ -24,11 +24,18 @@ describe("isOwner", () => {
   });
 });
 
-describe("canReviewRole", () => {
-  test("owner, admin, editor can review; guest cannot", () => {
-    expect(canReviewRole("owner")).toBe(true);
-    expect(canReviewRole("admin")).toBe(true);
-    expect(canReviewRole("editor")).toBe(true);
-    expect(canReviewRole("guest")).toBe(false);
+describe("can", () => {
+  test("Write and Owner can review; Read and no role cannot", () => {
+    expect(can("owner", "project:write")).toBe(true);
+    expect(can("write", "project:write")).toBe(true);
+    expect(can("read", "project:write")).toBe(false);
+    expect(can(null, "project:write")).toBe(false);
+  });
+
+  test("only a project Owner can configure", () => {
+    expect(can("owner", "project:configure")).toBe(true);
+    expect(can("write", "project:configure")).toBe(false);
+    expect(can("read", "project:configure")).toBe(false);
+    expect(can(null, "project:configure")).toBe(false);
   });
 });

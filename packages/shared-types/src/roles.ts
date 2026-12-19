@@ -40,8 +40,3 @@ export function isAtLeastAdmin(
 export function isOwner(role: UserRole | string | undefined | null): boolean {
   return role === "owner";
 }
-
-/** Editor and up can approve/reject; guests are read-only. */
-export function canReviewRole(role: UserRole): boolean {
-  return isAtLeastAdmin(role) || role === "editor";
-}

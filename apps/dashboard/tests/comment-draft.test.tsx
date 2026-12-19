@@ -89,7 +89,7 @@ function Rail({ runId }: { runId: string }) {
     <InfoRail
       editor={{ content: <IgnoreRegionListPanel viewport={null} />, count }}
     >
-      <TestInfoSidebar {...INFO} runId={runId} />
+      <TestInfoSidebar canReview {...INFO} runId={runId} />
     </InfoRail>
   );
 }

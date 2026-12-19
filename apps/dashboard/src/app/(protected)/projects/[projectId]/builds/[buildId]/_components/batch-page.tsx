@@ -1,6 +1,7 @@
 "use client";
 
 import { keepPreviousData } from "@tanstack/react-query";
+import { Eye } from "lucide-react";
 import Link from "next/link";
 import { notFound, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -56,6 +57,7 @@ function runIdFromHash(hash: string): string | null {
 interface Props {
   projectId: string;
   buildId: string;
+  /** The viewer has Write on this project: the server's answer. */
   canReview: boolean;
   /**
    * The review context the server parsed from the request's search params
@@ -296,7 +298,19 @@ export function BatchPage({ projectId, buildId, canReview, context }: Props) {
   return (
     <PageContainer fullBleed>
       {build && <BatchHeader build={build} />}
-      {build && <FirstBatchHint build={build} />}
+      {canReview ? (
+        build && <FirstBatchHint build={build} />
+      ) : (
+        // In place of the hint, which asks for an approval. Before the build
+        // loads too: the server already knows.
+        <p
+          data-testid="view-only-note"
+          className="flex items-center gap-2 border-b border-edge bg-sunken px-4 py-2 text-sm text-fg-secondary"
+        >
+          <Eye className="h-4 w-4 shrink-0 text-fg-muted" aria-hidden />
+          You have view-only access to this project.
+        </p>
+      )}
       <ContextualToolbar
         chip={ctx.status}
         onChipChange={(status) => setContext({ status })}

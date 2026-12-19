@@ -81,7 +81,7 @@ describe("RegionSettingsPopover", () => {
 
   test("trigger button is NOT rendered when editing is off", () => {
     useViewerStore.setState({ ignoreEditMode: "off", selectedIgnoreId: null });
-    render(<ViewerToolbar runId={RUN_ID} />);
+    render(<ViewerToolbar canReview runId={RUN_ID} />);
     expect(screen.queryByTestId("region-settings-trigger")).toBeNull();
   });
 
@@ -90,7 +90,7 @@ describe("RegionSettingsPopover", () => {
       ignoreEditMode: "run",
       selectedIgnoreId: null,
     });
-    render(<ViewerToolbar runId={RUN_ID} />);
+    render(<ViewerToolbar canReview runId={RUN_ID} />);
     expect(screen.queryByTestId("region-settings-trigger")).toBeNull();
   });
 
@@ -112,7 +112,7 @@ describe("RegionSettingsPopover", () => {
       ],
       selectedIgnoreId: draftId,
     });
-    render(<ViewerToolbar runId={RUN_ID} />);
+    render(<ViewerToolbar canReview runId={RUN_ID} />);
     expect(screen.getByTestId("region-settings-trigger")).toBeDefined();
   });
 
@@ -134,7 +134,7 @@ describe("RegionSettingsPopover", () => {
       ],
       selectedIgnoreId: draftId,
     });
-    render(<ViewerToolbar runId={RUN_ID} />);
+    render(<ViewerToolbar canReview runId={RUN_ID} />);
     await openRegionSettings();
     expect(screen.getByTestId("padding-control")).toBeDefined();
     expect(screen.getByTestId("padding-value").textContent).toBe("4px");
@@ -159,7 +159,7 @@ describe("RegionSettingsPopover", () => {
       ],
       selectedIgnoreId: draftId,
     });
-    render(<ViewerToolbar runId={RUN_ID} />);
+    render(<ViewerToolbar canReview runId={RUN_ID} />);
     await openRegionSettings();
     expect(screen.queryByTestId("strict-tolerance-control")).toBeNull();
     cleanup();
@@ -181,7 +181,7 @@ describe("RegionSettingsPopover", () => {
       ],
       selectedIgnoreId: draftId,
     });
-    render(<ViewerToolbar runId={RUN_ID} />);
+    render(<ViewerToolbar canReview runId={RUN_ID} />);
     await openRegionSettings();
     expect(screen.getByTestId("strict-tolerance-control")).toBeDefined();
     expect(screen.getByTestId("strict-tolerance-slider")).toBeDefined();
@@ -212,7 +212,7 @@ describe("RegionSettingsPopover", () => {
       ],
       selectedIgnoreId: draftId,
     });
-    render(<ViewerToolbar runId={RUN_ID} />);
+    render(<ViewerToolbar canReview runId={RUN_ID} />);
     await openRegionSettings();
     expect(screen.queryByTestId("strict-tolerance-control")).toBeNull();
   });
@@ -238,7 +238,11 @@ describe("RegionSettingsPopover", () => {
 
     // dynamicTextEnabled: false — kind control hidden even when popover open.
     render(
-      <ViewerToolbar runId={RUN_ID} project={{ dynamicTextEnabled: false }} />,
+      <ViewerToolbar
+        canReview
+        runId={RUN_ID}
+        project={{ dynamicTextEnabled: false }}
+      />,
     );
     await openRegionSettings();
     expect(screen.queryByTestId("region-kind-control")).toBeNull();
@@ -262,7 +266,11 @@ describe("RegionSettingsPopover", () => {
       selectedIgnoreId: draftId,
     });
     render(
-      <ViewerToolbar runId={RUN_ID} project={{ dynamicTextEnabled: true }} />,
+      <ViewerToolbar
+        canReview
+        runId={RUN_ID}
+        project={{ dynamicTextEnabled: true }}
+      />,
     );
     await openRegionSettings();
     expect(screen.getByTestId("region-kind-control")).toBeDefined();
@@ -290,7 +298,11 @@ describe("RegionSettingsPopover", () => {
       selectedIgnoreId: draftId,
     });
     render(
-      <ViewerToolbar runId={RUN_ID} project={{ dynamicTextEnabled: true }} />,
+      <ViewerToolbar
+        canReview
+        runId={RUN_ID}
+        project={{ dynamicTextEnabled: true }}
+      />,
     );
     await openRegionSettings();
     // PatternEditor renders a data-testid="pattern-editor" wrapping div;
@@ -319,7 +331,11 @@ describe("RegionSettingsPopover", () => {
       selectedIgnoreId: draftId,
     });
     render(
-      <ViewerToolbar runId={RUN_ID} project={{ dynamicTextEnabled: true }} />,
+      <ViewerToolbar
+        canReview
+        runId={RUN_ID}
+        project={{ dynamicTextEnabled: true }}
+      />,
     );
     await openRegionSettings();
     // PatternEditor should render an input for editing the pattern.
@@ -348,7 +364,11 @@ describe("RegionSettingsPopover", () => {
       selectedIgnoreId: draftId,
     });
     render(
-      <ViewerToolbar runId={RUN_ID} project={{ dynamicTextEnabled: true }} />,
+      <ViewerToolbar
+        canReview
+        runId={RUN_ID}
+        project={{ dynamicTextEnabled: true }}
+      />,
     );
     await openRegionSettings();
     expect(screen.getByTestId("region-kind-hint")).toBeDefined();
