@@ -32,9 +32,16 @@ on:
 permissions:
   contents: read
 
+env:
+  # Maven Central sometimes answers 429 (too many requests). Gradle gives up
+  # after 3 tries in about 3 seconds; 7 tries keep going for about a minute.
+  # An internal Gradle property: check it still works on a Gradle upgrade.
+  GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7
+
 jobs:
   sdk-build-and-example-compile:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6

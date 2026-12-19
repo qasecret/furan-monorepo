@@ -37,6 +37,12 @@ jobs:
   # sdk-e2e.yml / publish.yml (publish.yml re-runs `check` before releasing).
   sdk-kotlin-check:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      # Maven Central sometimes answers 429 (too many requests). Gradle gives up
+      # after 3 tries in about 3 seconds; 7 tries keep going for about a minute.
+      # An internal Gradle property: check it still works on a Gradle upgrade.
+      GRADLE_OPTS: -Dorg.gradle.internal.repository.max.tentatives=7
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -47,6 +53,23 @@ jobs:
       - name: gradle check (core, selenium, junit5, playwright, appium)
         working-directory: packages/sdk-kotlin
         run: ./gradlew check --no-daemon
+      - name: Cache the example projects' dependencies
+        # PRs can only read the Gradle cache that main writes, and this is the
+        # one Gradle job that always runs on main. (sdk-e2e.yml runs there only
+        # when SDK files change, and its cache is soon evicted.) The examples
+        # use other versions than the SDK, JUnit for one, so without this step
+        # most sdk-e2e.yml runs on PRs download them from Maven Central again.
+        # The dry run resolves what the tests need and compiles them, but runs
+        # none. A failure here must not turn main red.
+        if: github.ref == 'refs/heads/main'
+        continue-on-error: true
+        timeout-minutes: 10
+        working-directory: packages/sdk-kotlin
+        run: |
+          ./gradlew publishToMavenLocal --no-daemon
+          for example in examples/*/; do
+            (cd "$example" && ../../gradlew -p . test --test-dry-run --no-daemon)
+          done
       - name: Upload test reports on failure
         if: failure()
         uses: actions/upload-artifact@v7
