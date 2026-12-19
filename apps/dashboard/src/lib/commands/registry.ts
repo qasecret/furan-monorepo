@@ -64,6 +64,12 @@ interface RegistryState {
    */
   currentProjectRole: ProjectRole | null;
   pageProject: { projectId: string; role: ProjectRole | null } | undefined;
+  /**
+   * The role the server answered the page on screen with, which wins over
+   * both: they come from the project list, as old as the layout's last load.
+   * `useProvidePageRole` writes it. Undefined: the page asked for none.
+   */
+  pageAnswer: { role: ProjectRole | null } | undefined;
 }
 
 /**
@@ -78,10 +84,15 @@ export const useCommandRegistry = create<RegistryState>(() => ({
   role: "guest",
   currentProjectRole: null,
   pageProject: undefined,
+  pageAnswer: undefined,
 }));
 
-/** The project role commands are checked against: the page's, else the current project's. */
+/**
+ * The project role commands are checked against: the page's own answer, else
+ * the listed one of the page's project, else of the current project.
+ */
 function projectRoleOf(s: RegistryState): ProjectRole | null {
+  if (s.pageAnswer) return s.pageAnswer.role;
   return s.pageProject ? s.pageProject.role : s.currentProjectRole;
 }
 
@@ -279,6 +290,24 @@ export function useProvideProjectRole(
   }, [projectId, role]);
 }
 
+/**
+ * Supplies the role the server answered this page with, while the page is
+ * mounted. It wins over `useProvideProjectRole`'s, and null (the lookup
+ * failed) allows nothing: it never falls back to them. Gone with the page,
+ * they apply again. Written in a layout effect, as they are.
+ */
+export function useProvidePageRole(role: ProjectRole | null): void {
+  useLayoutEffect(() => {
+    const mine = { role };
+    useCommandRegistry.setState({ pageAnswer: mine });
+    return () =>
+      useCommandRegistry.setState((s) =>
+        // A page that replaced this one may have written already.
+        s.pageAnswer === mine ? { pageAnswer: undefined } : s,
+      );
+  }, [role]);
+}
+
 /** The global role commands are checked against. */
 export function useCommandRole(): ViewerRole {
   return useCommandRegistry((s) => s.role);
@@ -291,7 +320,7 @@ export function useCommandRole(): ViewerRole {
  * - `ctx` is kept in a ref that every render refreshes, so `allowed`,
  *   `enabled` and `run` always see live state, and a re-render never touches
  *   the store. The roles come from the registry (`CommandRoleProvider`,
- *   `useProvideProjectRole`).
+ *   `useProvideProjectRole`, `useProvidePageRole`).
  * - Development throws, and production logs, when a command declares another
  *   scope or two commands of one scope (from any registrants) share a key.
  */

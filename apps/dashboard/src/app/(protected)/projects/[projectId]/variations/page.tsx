@@ -4,6 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { MergeBaselinesPanel } from "./_components/merge-baselines-panel";
 import { VariationsList } from "./_components/variations-list";
 
+import { PageProjectRole } from "@/app/(protected)/_components/command-project-role";
 import { PageTour } from "@/components/tour/page-tour";
 import { Card } from "@/components/ui/card";
 import { PageContainer } from "@/components/ui/page-container";
@@ -50,6 +51,7 @@ export default async function ProjectVariationsPage({
   if (project.status === 403 || !project.data) {
     return (
       <PageContainer>
+        <PageProjectRole role={null} />
         <Card>
           <h1 className="text-xl font-semibold text-fg">
             403 — not a project member
@@ -64,6 +66,7 @@ export default async function ProjectVariationsPage({
 
   return (
     <PageContainer>
+      <PageProjectRole role={project.data.viewerRole} />
       <div className="space-y-4">
         <PageTour pageId="variations-index" steps={VARIATIONS_PAGE_TOUR} />
         <div id="variations-merge-panel">

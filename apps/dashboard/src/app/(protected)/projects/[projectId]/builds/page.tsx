@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 
 import { LatestBuildRedirect } from "./_components/latest-build-redirect";
 
+import { PageProjectRole } from "@/app/(protected)/_components/command-project-role";
 import { Card } from "@/components/ui/card";
 import { getProject } from "@/lib/get-project";
 
@@ -28,16 +29,24 @@ export default async function ProjectBuildsPage({
   if (project.status === 404) notFound();
   if (project.status === 403 || !project.data) {
     return (
-      <Card>
-        <h1 className="text-xl font-semibold text-fg">
-          403 — not a project member
-        </h1>
-        <p className="text-sm text-fg-secondary">
-          You need to be added to this project to view its builds.
-        </p>
-      </Card>
+      <>
+        <PageProjectRole role={null} />
+        <Card>
+          <h1 className="text-xl font-semibold text-fg">
+            403 — not a project member
+          </h1>
+          <p className="text-sm text-fg-secondary">
+            You need to be added to this project to view its builds.
+          </p>
+        </Card>
+      </>
     );
   }
 
-  return <LatestBuildRedirect projectId={projectId} />;
+  return (
+    <>
+      <PageProjectRole role={project.data.viewerRole} />
+      <LatestBuildRedirect projectId={projectId} />
+    </>
+  );
 }

@@ -707,8 +707,8 @@ export function DiffViewer({
   useDiffViewerShortcuts({
     viewports: uniqueViewports,
     projectId: data?.projectId ?? "",
-    // Gated on the page's own answer too: the registry's project role is the
-    // layout's, which a role changed since it loaded has not reached.
+    // Gated here too, not only by the commands' `allowed`: withheld, a key
+    // has nothing to call.
     onApprove: canReview && keysOn ? review.approve : undefined,
     onReject: canReview && keysOn ? review.reject : undefined,
     onRetryDiff: keysOn && !retryingHere ? retryFailedDiff : undefined,

@@ -1,5 +1,6 @@
 import { CheckpointViewer } from "./_components/checkpoint-viewer";
 
+import { PageProjectRole } from "@/app/(protected)/_components/command-project-role";
 // The pure module, never `viewer-mode`: a client module's export can't be
 // called from a server component.
 import { parseViewParam } from "@/components/diff-viewer/comparison-modes";
@@ -42,14 +43,17 @@ export default async function CheckpointPage({
     ),
   ]);
   return (
-    <CheckpointViewer
-      projectId={projectId}
-      runId={runId}
-      checkpointId={checkpointId}
-      reviewContext={parseReviewContext(query)}
-      view={parseViewParam(query.view)}
-      canReview={can(projectRole, "project:write")}
-      userId={viewer.id}
-    />
+    <>
+      <PageProjectRole role={projectRole} />
+      <CheckpointViewer
+        projectId={projectId}
+        runId={runId}
+        checkpointId={checkpointId}
+        reviewContext={parseReviewContext(query)}
+        view={parseViewParam(query.view)}
+        canReview={can(projectRole, "project:write")}
+        userId={viewer.id}
+      />
+    </>
   );
 }

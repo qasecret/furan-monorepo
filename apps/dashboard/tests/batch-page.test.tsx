@@ -8,7 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { ReactElement } from "react";
+import { Children, type ReactElement, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const toastMock = vi.hoisted(() => ({
@@ -2562,17 +2562,25 @@ describe("BatchPage keyboard review (spec §4.3)", () => {
   });
 });
 
+/** The batch page's element in what the route returns, beside the role it gives. */
+const batchPageIn = (tree: ReactNode) =>
+  Children.toArray(
+    (tree as ReactElement<{ children: ReactNode }>).props.children,
+  ).find((child) => (child as ReactElement).type === BatchPage);
+
 describe("the batch route", () => {
   test("hands the request's search params to the page, parsed", async () => {
-    const tree = (await BuildDetailPage({
-      params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
-      searchParams: Promise.resolve({
-        status: "failed",
-        viewport: ["390x844", "ignored"],
-        browser: "",
-        bogus: "1",
+    const tree = batchPageIn(
+      await BuildDetailPage({
+        params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+        searchParams: Promise.resolve({
+          status: "failed",
+          viewport: ["390x844", "ignored"],
+          browser: "",
+          bogus: "1",
+        }),
       }),
-    })) as ReactElement<{
+    ) as ReactElement<{
       projectId: string;
       buildId: string;
       canReview: boolean;
@@ -2594,10 +2602,12 @@ describe("the batch route", () => {
         ["owner", true],
       ] as const) {
         access.viewerRole = viewerRole;
-        const tree = (await BuildDetailPage({
-          params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
-          searchParams: Promise.resolve({}),
-        })) as ReactElement<{ canReview: boolean }>;
+        const tree = batchPageIn(
+          await BuildDetailPage({
+            params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+            searchParams: Promise.resolve({}),
+          }),
+        ) as ReactElement<{ canReview: boolean }>;
         expect(tree.props.canReview, viewerRole).toBe(canReview);
       }
     } finally {
@@ -2606,10 +2616,12 @@ describe("the batch route", () => {
   });
 
   test("a clean URL is Needs review with no facets", async () => {
-    const tree = (await BuildDetailPage({
-      params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
-      searchParams: Promise.resolve({}),
-    })) as ReactElement<{ context: unknown }>;
+    const tree = batchPageIn(
+      await BuildDetailPage({
+        params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+        searchParams: Promise.resolve({}),
+      }),
+    ) as ReactElement<{ context: unknown }>;
     expect(tree.props.context).toEqual({ status: "needs-review", facets: {} });
   });
 });
