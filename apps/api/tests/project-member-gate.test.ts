@@ -15,6 +15,7 @@ import {
   users,
   type DB,
 } from "@furan/db";
+import type { ProjectRole } from "@furan/shared-types";
 import { createTRPCClient, httpLink, TRPCClientError } from "@trpc/client";
 import {
   fastifyTRPCPlugin,
@@ -53,11 +54,11 @@ import {
 /**
  * The tRPC project-member gate (`projectMember`, spec 2026-10-27 §7): who it
  * lets through, what it refuses with, the scope a procedure body sees after
- * it, and how many statements it costs. The tables were captured from the
- * gate before it was folded into fewer statements, and pin that its outcomes
- * did not change: admin bypass, guests refused, a membership row required,
- * NOT_FOUND only for a resource that does not exist (a non-member still tells
- * "exists elsewhere" from "missing" exactly as before, no more and no less).
+ * it, and how many statements it costs. The tables pin its outcomes: admin
+ * bypass, a grant required of everyone else, a role that covers the action (a
+ * guest's never covers more than read), NOT_FOUND only for a resource that does
+ * not exist (a non-member tells "exists elsewhere" from "missing", and a
+ * member of P learns no more than that about Q).
  * The suite runs as the API's own role, so with TEST_RLS=1 it runs under RLS.
  */
 
@@ -116,6 +117,24 @@ const probeRouter = t.router({
       }),
     )
     .mutation(({ ctx }) => scopeSeenByBody(ctx.db)),
+  projectConfigure: publicProcedure
+    .input(projectInput)
+    .use(authed)
+    .use(
+      projectMember<{ projectId: string }>("configure", {
+        from: { resolver: ({ input }) => Promise.resolve(input.projectId) },
+      }),
+    )
+    .mutation(({ ctx }) => scopeSeenByBody(ctx.db)),
+  projectRole: publicProcedure
+    .input(projectInput)
+    .use(authed)
+    .use(
+      projectMember<{ projectId: string }>("read", {
+        from: { resolver: ({ input }) => Promise.resolve(input.projectId) },
+      }),
+    )
+    .query(({ ctx }) => ctx.projectRole),
   run: publicProcedure
     .input(runInput)
     .use(authed)
@@ -192,10 +211,13 @@ type CallerName =
   | "owner"
   | "adminOfNone"
   | "adminOfQ"
+  | "ownerOfP"
   | "editorOfP"
+  | "readerOfP"
   | "guestOfP"
   | "editorOfQ"
   | "outsider"
+  | "outsiderGuest"
   | "inactiveOfP"
   | "anonymous";
 
@@ -208,6 +230,7 @@ interface Caller {
 const OK = "ok";
 const UNAUTHORIZED = "UNAUTHORIZED 401 UNAUTHORIZED";
 const FORBIDDEN = "FORBIDDEN 403 FORBIDDEN";
+const TOO_LOW = "FORBIDDEN 403 insufficient_project_role";
 const NOT_FOUND = "NOT_FOUND 404 NOT_FOUND";
 /** The gate let the call through: the cell is what the body answers. */
 const BODY = "body";
@@ -216,16 +239,20 @@ type Row = readonly [inP: string, inQ: string, missing: string];
 
 /**
  * A gate whose resolver reads the resource's row (run, build, variation,
- * rule, action): NOT_FOUND only when the row does not exist anywhere.
+ * rule, action): NOT_FOUND only when the row does not exist anywhere. Here
+ * and below, `guestOfP` holds a write grant, which counts as read.
  */
 const ROW_TABLE: Record<CallerName, Row> = {
   owner: [OK, OK, BODY],
   adminOfNone: [OK, OK, BODY],
   adminOfQ: [OK, OK, BODY],
+  ownerOfP: [OK, FORBIDDEN, NOT_FOUND],
   editorOfP: [OK, FORBIDDEN, NOT_FOUND],
-  guestOfP: [FORBIDDEN, FORBIDDEN, FORBIDDEN],
+  readerOfP: [OK, FORBIDDEN, NOT_FOUND],
+  guestOfP: [OK, FORBIDDEN, NOT_FOUND],
   editorOfQ: [FORBIDDEN, OK, NOT_FOUND],
   outsider: [FORBIDDEN, FORBIDDEN, NOT_FOUND],
+  outsiderGuest: [FORBIDDEN, FORBIDDEN, NOT_FOUND],
   inactiveOfP: [UNAUTHORIZED, UNAUTHORIZED, UNAUTHORIZED],
   anonymous: [UNAUTHORIZED, UNAUTHORIZED, UNAUTHORIZED],
 };
@@ -233,10 +260,30 @@ const ROW_TABLE: Record<CallerName, Row> = {
 /** A gate on the input's own `projectId`: a missing project is FORBIDDEN. */
 const PROJECT_TABLE: Record<CallerName, Row> = {
   ...ROW_TABLE,
+  ownerOfP: [OK, FORBIDDEN, FORBIDDEN],
   editorOfP: [OK, FORBIDDEN, FORBIDDEN],
+  readerOfP: [OK, FORBIDDEN, FORBIDDEN],
+  guestOfP: [OK, FORBIDDEN, FORBIDDEN],
   editorOfQ: [FORBIDDEN, OK, FORBIDDEN],
   outsider: [FORBIDDEN, FORBIDDEN, FORBIDDEN],
+  outsiderGuest: [FORBIDDEN, FORBIDDEN, FORBIDDEN],
 };
+
+type Table = Record<CallerName, Row>;
+
+/** A read `table` for a `write` gate: read access reaches P, but is too low. */
+const forWrite = (table: Table): Table => ({
+  ...table,
+  readerOfP: [TOO_LOW, table.readerOfP[1], table.readerOfP[2]],
+  guestOfP: [TOO_LOW, table.guestOfP[1], table.guestOfP[2]],
+});
+
+/** A read `table` for a `configure` gate: write access is too low as well. */
+const forConfigure = (table: Table): Table => ({
+  ...forWrite(table),
+  editorOfP: [TOO_LOW, table.editorOfP[1], table.editorOfP[2]],
+  editorOfQ: [table.editorOfQ[0], TOO_LOW, table.editorOfQ[2]],
+});
 
 const CALLER_NAMES = Object.keys(ROW_TABLE) as CallerName[];
 
@@ -315,8 +362,12 @@ d("projectMember gate", () => {
     });
 
   async function addUser(
-    role: "owner" | "admin" | "editor",
-    opts: { memberOf?: string; isActive?: boolean } = {},
+    role: "owner" | "admin" | "editor" | "guest",
+    opts: {
+      memberOf?: string;
+      projectRole?: ProjectRole;
+      isActive?: boolean;
+    } = {},
   ): Promise<Caller> {
     const [row] = await h.db
       .insert(users)
@@ -332,9 +383,11 @@ d("projectMember gate", () => {
     const id = row!.id;
     extraUserIds.push(id);
     if (opts.memberOf) {
-      await h.db
-        .insert(projectMembers)
-        .values({ userId: id, projectId: opts.memberOf });
+      await h.db.insert(projectMembers).values({
+        userId: id,
+        projectId: opts.memberOf,
+        ...(opts.projectRole ? { role: opts.projectRole } : {}),
+      });
     }
     return { id, role, jwt: h.app.jwt.sign({ sub: id, role }) };
   }
@@ -407,6 +460,15 @@ d("projectMember gate", () => {
     callers.owner = await addUser("owner");
     callers.adminOfNone = { ...P.admin, jwt: P.admin.jwt };
     callers.adminOfQ = await addUser("admin", { memberOf: Q.projectId });
+    callers.ownerOfP = await addUser("editor", {
+      memberOf: P.projectId,
+      projectRole: "owner",
+    });
+    callers.readerOfP = await addUser("editor", {
+      memberOf: P.projectId,
+      projectRole: "read",
+    });
+    callers.outsiderGuest = await addUser("guest");
     callers.editorOfP = { ...P.editor, jwt: P.editor.jwt };
     callers.guestOfP = { ...P.guest, jwt: P.guest.jwt };
     callers.editorOfQ = { ...Q.editor, jwt: Q.editor.jwt };
@@ -462,30 +524,53 @@ d("projectMember gate", () => {
   }
 
   describe("behaviour table: the gate itself (probe procedures)", () => {
-    test("on the input's projectId, read and write", async () => {
-      const expected = expectedTable(PROJECT_TABLE, OK);
+    test("on the input's projectId: read, write and configure", async () => {
       expect(
         await observe(projectIds, (c, projectId) =>
           probe(c).project.query({ projectId }),
         ),
-      ).toEqual(expected);
+      ).toEqual(expectedTable(PROJECT_TABLE, OK));
       expect(
         await observe(projectIds, (c, projectId) =>
           probe(c).projectWrite.mutate({ projectId }),
         ),
-      ).toEqual(expected);
+      ).toEqual(expectedTable(forWrite(PROJECT_TABLE), OK));
+      expect(
+        await observe(projectIds, (c, projectId) =>
+          probe(c).projectConfigure.mutate({ projectId }),
+        ),
+      ).toEqual(expectedTable(forConfigure(PROJECT_TABLE), OK));
+    });
+
+    test("the body is handed the caller's effective role", async () => {
+      const roleOf = (name: CallerName) =>
+        probe(callers[name]).projectRole.query({ projectId: P.projectId });
+      expect({
+        owner: await roleOf("owner"),
+        adminOfNone: await roleOf("adminOfNone"),
+        ownerOfP: await roleOf("ownerOfP"),
+        editorOfP: await roleOf("editorOfP"),
+        readerOfP: await roleOf("readerOfP"),
+        guestOfP: await roleOf("guestOfP"),
+      }).toEqual({
+        owner: "owner",
+        adminOfNone: "owner",
+        ownerOfP: "owner",
+        editorOfP: "write",
+        readerOfP: "read",
+        guestOfP: "read",
+      });
     });
 
     test("on a run's project (review.approve's resolver), read and write", async () => {
-      const expected = expectedTable(ROW_TABLE, OK);
       expect(
         await observe(runIds, (c, runId) => probe(c).run.query({ runId })),
-      ).toEqual(expected);
+      ).toEqual(expectedTable(ROW_TABLE, OK));
       expect(
         await observe(runIds, (c, runId) =>
           probe(c).runWrite.mutate({ runId }),
         ),
-      ).toEqual(expected);
+      ).toEqual(expectedTable(forWrite(ROW_TABLE), OK));
     });
 
     test("the lookup runs as the RLS-bypass role", async () => {
@@ -515,7 +600,7 @@ d("projectMember gate", () => {
         await observe(actionIds, (c, actionId) =>
           probe(c).action.mutate({ actionId }),
         ),
-      ).toEqual(expectedTable(ROW_TABLE, OK));
+      ).toEqual(expectedTable(forWrite(ROW_TABLE), OK));
     });
   });
 
@@ -549,7 +634,7 @@ d("projectMember gate", () => {
         await observe(runIds, (c, runId) =>
           api(c).runs.setComment.mutate({ runId, comment: "gate" }),
         ),
-      ).toEqual(expectedTable(ROW_TABLE, NOT_FOUND));
+      ).toEqual(expectedTable(forWrite(ROW_TABLE), NOT_FOUND));
     });
 
     test("builds.getById (a build, read)", async () => {

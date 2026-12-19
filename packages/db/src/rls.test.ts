@@ -10,6 +10,7 @@ import {
   groupMembers,
   groupProjects,
   groups,
+  projectAccess,
   projectMembers,
   projects,
   screenshots,
@@ -17,7 +18,7 @@ import {
   testVariations,
   users,
 } from "./schema/index.js";
-import { withUserScope } from "./scope.js";
+import { gateProjectMember, withUserScope } from "./scope.js";
 
 /**
  * ADR-058 tenant-isolation proof. Connects as the non-owner `furan_app` role
@@ -264,6 +265,34 @@ describe.runIf(RUN)("RLS tenant isolation (integration, as furan_app)", () => {
       expect(seen.projects.map((p) => p.id)).toEqual([projA]);
       expect(seen.builds.length).toBeGreaterThan(0);
       expect(seen.builds.every((b) => b.projectId === projA)).toBe(true);
+
+      // The access gates' own read, as furan_app: `project_access` directly
+      // (REST) and through gateProjectMember (tRPC). The gate elevates, so it
+      // resolves a project RLS hides from the caller, and still refuses it.
+      const gates = await withUserScope(
+        app,
+        { userId: uidG, role: "editor" },
+        async (tx) => ({
+          grants: await tx
+            .select({
+              projectId: projectAccess.projectId,
+              role: projectAccess.role,
+            })
+            .from(projectAccess)
+            .where(eq(projectAccess.userId, uidG)),
+          own: await gateProjectMember(tx, uidG, {
+            query: sql`SELECT ${testRuns.projectId} FROM ${testRuns} WHERE ${testRuns.id} = ${runA}`,
+          }),
+          other: await gateProjectMember(tx, uidG, {
+            query: sql`SELECT ${testRuns.projectId} FROM ${testRuns} WHERE ${testRuns.id} = ${runB}`,
+          }),
+        }),
+      );
+      expect(gates).toEqual({
+        grants: [{ projectId: projA, role: "read" }],
+        own: { outcome: "ok", projectId: projA, grant: "read" },
+        other: { outcome: "forbidden", grant: null },
+      });
     } finally {
       await owner.delete(groups).where(eq(groups.id, g!.id));
       await owner.delete(users).where(eq(users.id, uidG));

@@ -124,7 +124,7 @@ async function seed(h: TestApp): Promise<Seeded> {
   if (!project) throw new Error("project not seeded");
   await h.db
     .insert(projectMembers)
-    .values({ projectId: project.id, userId: editor.id });
+    .values({ projectId: project.id, userId: editor.id, role: "owner" });
   return { owner, admin, editor, projectId: project.id };
 }
 

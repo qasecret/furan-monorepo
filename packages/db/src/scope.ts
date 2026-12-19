@@ -1,7 +1,8 @@
 import { sql, type SQL } from "drizzle-orm";
 
 import type { DB } from "./client.js";
-import { projectMembers } from "./schema/index.js";
+import type { ProjectRole } from "./schema/enums.js";
+import { projectAccess } from "./schema/project_access.js";
 
 /**
  * Runs `fn` inside a transaction with `app.current_project_id` set as a
@@ -133,14 +134,15 @@ export type GateProject =
   | { resolve: () => Promise<string | null> };
 
 /**
- * The gate's verdict (through, no such resource, or not a member) and, when
- * through, the project it resolved: the one whose membership it checked, so
- * the caller can act in it without reading the resource again.
+ * What the gate found: no such resource, no grant on its project
+ * (`forbidden`), or the project and the user's highest grant on it, direct or
+ * through a group (`ok`). `ok` is not yet a yes: what the grant allows depends
+ * on the user's global role and the action, which the caller judges.
  */
 export type GateResult =
-  | { outcome: "ok"; projectId: string }
+  | { outcome: "ok"; projectId: string; grant: ProjectRole }
   | { outcome: "not_found" }
-  | { outcome: "forbidden" };
+  | { outcome: "forbidden"; grant: null };
 
 /**
  * Reads the current role and switches to the RLS-bypass role, in that order:
@@ -166,15 +168,16 @@ async function restoreRoleQuietly(tx: DB, role: string): Promise<void> {
 
 /**
  * The tRPC `projectMember` gate's reads (spec 2026-10-27 §7): the project a
- * call acts on and the caller's membership row in it, read as the RLS-bypass
- * role (`app.user_role = 'owner'`) on the CALLER'S OWN open transaction, so the
+ * call acts on and the caller's grant on it (`project_access`: the highest of
+ * their own and their groups'), read as the RLS-bypass role
+ * (`app.user_role = 'owner'`) on the CALLER'S OWN open transaction, so the
  * gate can see rows RLS would hide from the caller (it is the authorization
  * boundary, ADR-058) without checking out a second pooled connection.
  *
  * Two statements, in this order:
  *  1. read the current role and set `owner` ({@link ELEVATE_ROLE});
  *  2. resolve the project (a `query` runs here, as a subquery), read the
- *     membership row, then restore the prior role. Each step is a
+ *     grant, then restore the prior role. Each step is a
  *     MATERIALIZED CTE the next one reads, so the restore's `set_config`
  *     runs only after both reads, which therefore still run as `owner`.
  * A `resolve` runs between the two, elevated, at the cost of its own reads.
@@ -212,22 +215,25 @@ export async function gateProjectMember(
     resolved = sql`${projectId || null}::uuid`;
   }
 
-  let rows: Array<{ project_id: string | null; member: boolean }>;
+  let rows: Array<{ project_id: string | null; grant: ProjectRole | null }>;
   try {
-    rows = await tx.execute<{ project_id: string | null; member: boolean }>(sql`
+    rows = await tx.execute<{
+      project_id: string | null;
+      grant: ProjectRole | null;
+    }>(sql`
       WITH resolved AS MATERIALIZED (
         SELECT ${resolved} AS project_id
       ),
       membership AS MATERIALIZED (
         SELECT resolved.project_id,
-               EXISTS (
-                 SELECT 1 FROM ${projectMembers}
-                 WHERE ${projectMembers.userId} = ${userId}
-                   AND ${projectMembers.projectId} = resolved.project_id
-               ) AS member
+               (
+                 SELECT ${projectAccess.role} FROM ${projectAccess}
+                 WHERE ${projectAccess.userId} = ${userId}
+                   AND ${projectAccess.projectId} = resolved.project_id
+               ) AS "grant"
         FROM resolved
       )
-      SELECT membership.project_id, membership.member,
+      SELECT membership.project_id, membership."grant",
              set_config('app.user_role', ${prior}, true) AS restored
       FROM membership`);
   } catch (err) {
@@ -236,9 +242,9 @@ export async function gateProjectMember(
   }
   const row = rows[0];
   if (!row?.project_id) return { outcome: "not_found" };
-  return row.member
-    ? { outcome: "ok", projectId: row.project_id }
-    : { outcome: "forbidden" };
+  return row.grant
+    ? { outcome: "ok", projectId: row.project_id, grant: row.grant }
+    : { outcome: "forbidden", grant: null };
 }
 
 /** Reads the current scoped user_id; returns null when no identity is set. */

@@ -40,6 +40,7 @@ import {
 } from "./capturing-db.js";
 import { createTestApp, type TestApp } from "./helpers.js";
 import {
+  addOutsiderGuest,
   addReviewBuild,
   addReviewRun,
   cleanupReviewSeeds,
@@ -1096,9 +1097,12 @@ d("tRPC builds: needing review, pending counts and the pending badge", () => {
     });
     expect(await count(empty.editor, empty.projectId)).toEqual({ total: 0 });
 
-    // The gate: members and admins only.
+    // The gate: admins and anyone with a grant, a guest included.
     await expect(count(s.outsider, s.projectId)).rejects.toThrow(/FORBIDDEN/);
-    await expect(count(s.guest, s.projectId)).rejects.toThrow(/FORBIDDEN/);
+    await expect(
+      count(await addOutsiderGuest(h, s), s.projectId),
+    ).rejects.toThrow(/FORBIDDEN/);
+    await expect(count(s.guest, s.projectId)).resolves.toEqual({ total: 1 });
     await expect(count(s.editor, other.projectId)).rejects.toThrow(/FORBIDDEN/);
     await expect(count(s.admin, s.projectId)).resolves.toEqual({ total: 1 });
     await expect(

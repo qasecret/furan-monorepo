@@ -104,7 +104,11 @@ export interface ReviewRun {
 export interface ReviewSeed extends ReviewRun {
   projectId: string;
   buildId: string;
-  /** The project's members: `editor` and `guest`. `admin` bypasses membership. */
+  /**
+   * `editor` and `guest` hold a write grant on the project (a guest's counts
+   * as read); `admin` bypasses membership; `outsider` is an editor without a
+   * grant.
+   */
   users: {
     editor: ReviewUser;
     admin: ReviewUser;
@@ -125,7 +129,7 @@ export interface ReviewSeed extends ReviewRun {
   branch: string;
   /** The builds `addReviewBuild` added to the project, with their runs. */
   extraBuilds: Array<{ buildId: string; branch: string; runIds: string[] }>;
-  /** Editors `addProjectEditor` added to the project, besides `editor`. */
+  /** Users added after the seed (`addProjectEditor`, `addOutsiderGuest`). */
   peers: ReviewUser[];
   tag: string;
 }
@@ -395,6 +399,17 @@ export async function addProjectEditor(
     .values({ userId: peer.id, projectId: seed.projectId });
   seed.peers.push(peer);
   return peer;
+}
+
+/** Adds a guest with no grant on the seed's project. Removed with the seed. */
+export async function addOutsiderGuest(
+  h: TestApp,
+  seed: ReviewSeed,
+): Promise<ReviewUser> {
+  const label = `guest${seed.peers.length + 1}`;
+  const guest = await seedUser(h, seed.tag, label, "guest");
+  seed.peers.push(guest);
+  return guest;
 }
 
 /**

@@ -92,13 +92,8 @@ function projectUpdateAudit(
 
 export const projectsRouter = t.router({
   /**
-   * Fetch the project row by id. Authorization mirrors `members.list`:
-   * admin-bypass, otherwise the caller must hold a `project_members` row.
-   *
-   * Note on `projectMember("read" | "write")`: the v1.0 middleware does not
-   * differentiate actions — any project_members row grants read AND write.
-   * The action label is kept for parity with the REST hook so a future
-   * per-role split is a single-site change.
+   * Fetch the project row by id. Anyone who can read the project may: an
+   * admin, or a user with a grant on it, direct or through a group.
    */
   getById: publicProcedure
     .input(projectIdInput)
@@ -127,10 +122,9 @@ export const projectsRouter = t.router({
    * undefined entries are dropped so callers can submit just the columns
    * they want to change. Bumps `updatedAt` on every write.
    *
-   * Authorization: admin-bypass OR project_members row (see note above
-   * about `projectMember("write")` semantics) — except the Visual-AI
-   * provider settings (`provider` / `baseUrl` / `apiKey` inside
-   * `imageComparisonConfig`), which only admins may change (ADR-060).
+   * Authorization: `configure`, so an admin or an owner of the project —
+   * except the Visual-AI provider settings (`provider` / `baseUrl` / `apiKey`
+   * inside `imageComparisonConfig`), which only admins may change (ADR-060).
    * The API key is write-only: omitting it keeps the stored key.
    *
    * Effective changes are audited as `project.updated`.
@@ -139,7 +133,7 @@ export const projectsRouter = t.router({
     .input(updateInput)
     .use(authed)
     .use(
-      projectMember<UpdateInput>("write", {
+      projectMember<UpdateInput>("configure", {
         from: {
           resolver: ({ input }: { input: UpdateInput; ctx: Context }) =>
             Promise.resolve(input.projectId),

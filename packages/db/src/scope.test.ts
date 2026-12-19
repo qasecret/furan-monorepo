@@ -2,7 +2,15 @@ import { sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createDb, type DB } from "./client.js";
-import { projectMembers, projects, users } from "./schema/index.js";
+import {
+  groupMembers,
+  groupProjects,
+  groups,
+  projectMembers,
+  projects,
+  users,
+  type ProjectRole,
+} from "./schema/index.js";
 import {
   currentProjectId,
   currentUserId,
@@ -272,16 +280,54 @@ describe.runIf(RUN_INTEGRATION)("gateProjectMember (integration)", () => {
       ]);
       return { out, member: s.member };
     });
-    // On `ok`, the project it resolved: the one it checked membership in.
-    const ok = { outcome: "ok", projectId: seen.member };
+    // On `ok`, the project it resolved and the grant it found there.
+    const ok = { outcome: "ok", projectId: seen.member, grant: "write" };
+    const forbidden = { outcome: "forbidden", grant: null };
     expect(seen.out).toEqual([
       [ok, "editor"],
       [ok, "editor"],
-      [{ outcome: "forbidden" }, "editor"],
-      [{ outcome: "forbidden" }, "editor"],
+      [forbidden, "editor"],
+      [forbidden, "editor"],
       [{ outcome: "not_found" }, "editor"],
       [{ outcome: "not_found" }, "editor"],
       [{ outcome: "not_found" }, "editor"],
+    ]);
+  });
+
+  test("the grant is the user's highest on that project, direct or through a group", async () => {
+    const seen = await inRolledBackTx(async (tx) => {
+      const s = await seeded(tx);
+      const gate = (id: string) =>
+        gateProjectMember(tx, s.userId, { query: projectById(id) });
+      const viaGroup = async (projectId: string, role: ProjectRole) => {
+        const [g] = await tx
+          .insert(groups)
+          .values({ name: `gate-group-${crypto.randomUUID()}` })
+          .returning({ id: groups.id });
+        await tx
+          .insert(groupMembers)
+          .values({ groupId: g!.id, userId: s.userId });
+        await tx
+          .insert(groupProjects)
+          .values({ groupId: g!.id, projectId, role });
+      };
+      const out: GateResult[] = [];
+      // A direct write (seeded), then a lower and a higher group grant.
+      await viaGroup(s.member, "read");
+      out.push(await gate(s.member));
+      await viaGroup(s.member, "owner");
+      out.push(await gate(s.member));
+      // A group grant alone; the owner grant elsewhere does not reach here.
+      out.push(await gate(s.other));
+      await viaGroup(s.other, "read");
+      out.push(await gate(s.other));
+      return { out, member: s.member, other: s.other };
+    });
+    expect(seen.out).toEqual([
+      { outcome: "ok", projectId: seen.member, grant: "write" },
+      { outcome: "ok", projectId: seen.member, grant: "owner" },
+      { outcome: "forbidden", grant: null },
+      { outcome: "ok", projectId: seen.other, grant: "read" },
     ]);
   });
 

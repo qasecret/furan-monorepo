@@ -45,6 +45,9 @@ import { createTestApp, type TestApp } from "./helpers.js";
  *     (`insufficient_scope`);
  *   - bound → that project only (an admin skips membership there); unbound →
  *     member projects only, no admin bypass;
+ *   - never more than its owner's role on the project allows
+ *     (`insufficient_project_role`); an admin's grant, however low, only says
+ *     where an unbound token works;
  *   - its approve accepts only `new` checkpoints;
  *   - refusals are audited (`token.denied`, throttled).
  * `legacy` tokens keep step A (pat-session-only.test.ts).
@@ -581,6 +584,28 @@ d("scoped API tokens (ADR-064 step B)", () => {
       expect(list.json().map((p: { id: string }) => p.id)).toEqual([
         s.projectA,
       ]);
+    });
+
+    test("an admin's read grant opens the project to an unbound token in full; an editor's does not", async () => {
+      await h.db.update(projectMembers).set({ role: "read" });
+
+      const admin = await insertToken(h, s.admin.id);
+      expect((await createBuild(admin.raw, s.projectA)).statusCode).toBe(201);
+
+      const editor = await insertToken(h, s.editor.id);
+      const refused = await createBuild(editor.raw, s.projectA);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toMatchObject({
+        code: "insufficient_project_role",
+      });
+      const read = await h.app.inject({
+        method: "GET",
+        url: `/projects/${s.projectA}/builds`,
+        headers: bearer(editor.raw),
+      });
+      expect(read.statusCode).toBe(200);
+      // Only the admin's build was made.
+      expect((read.json() as { items: unknown[] }).items).toHaveLength(1);
     });
 
     test("an admin token bound to a non-member project works there, nowhere else", async () => {
