@@ -16,6 +16,34 @@ describe("envSchema bootstrap fields", () => {
     expect(result.success).toBe(true);
   });
 
+  // compose.yml passes `${FURAN_BOOTSTRAP_ADMIN_EMAIL:-}`, so an operator who
+  // removes the two lines from `.env` hands the api empty strings.
+  it("treats empty values as unset", () => {
+    const env = envSchema.parse({
+      ...VALID_BASE,
+      FURAN_BOOTSTRAP_ADMIN_EMAIL: "",
+      FURAN_BOOTSTRAP_ADMIN_PASSWORD: "",
+    });
+    expect(env.FURAN_BOOTSTRAP_ADMIN_EMAIL).toBeUndefined();
+    expect(env.FURAN_BOOTSTRAP_ADMIN_PASSWORD).toBeUndefined();
+  });
+
+  // What the api prints at boot, and what the troubleshooting guide quotes.
+  it("names the placeholder in each field's own error", () => {
+    const result = envSchema.safeParse({
+      ...VALID_BASE,
+      FURAN_BOOTSTRAP_ADMIN_EMAIL: "change-me",
+      FURAN_BOOTSTRAP_ADMIN_PASSWORD: "change-me-run: openssl rand -hex 24",
+    });
+    const errors = result.error?.flatten().fieldErrors;
+    expect(errors?.FURAN_BOOTSTRAP_ADMIN_EMAIL).toContain(
+      "FURAN_BOOTSTRAP_ADMIN_EMAIL must be replaced from .env.example placeholder",
+    );
+    expect(errors?.FURAN_BOOTSTRAP_ADMIN_PASSWORD).toContain(
+      "FURAN_BOOTSTRAP_ADMIN_PASSWORD must be replaced from .env.example placeholder",
+    );
+  });
+
   it("accepts a valid email + ≥8-char password", () => {
     const result = envSchema.safeParse({
       ...VALID_BASE,
