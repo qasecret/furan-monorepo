@@ -1,7 +1,6 @@
 import {
   and,
   baselines,
-  builds,
   eq,
   isNull,
   recomputeRunStatus,
@@ -17,6 +16,7 @@ import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
 import { requireProjectMember } from "../hooks/require-project-member.js";
+import { buildInProject } from "../lib/build-in-project.js";
 import {
   addStepDiffJobs,
   NEW_STEP_GENERATION,
@@ -624,6 +624,9 @@ export async function registerSdkRoutes(app: FastifyInstance): Promise<void> {
       const parsed = createRunBody.safeParse(req.body);
       if (!parsed.success) {
         const synthesized = await tryLegacyCreateRunSynthesis(app, req);
+        if (synthesized === "invalid_build") {
+          return sendError(reply, 400, "invalid_build");
+        }
         if (synthesized) return reply.code(201).send(synthesized);
         return sendError(
           reply,
@@ -640,12 +643,7 @@ export async function registerSdkRoutes(app: FastifyInstance): Promise<void> {
         req,
         async (db, onCommit) => {
           // FK guard: build must exist + belong to the requested project.
-          const buildRow = await db
-            .select({ id: builds.id, projectId: builds.projectId })
-            .from(builds)
-            .where(eq(builds.id, input.buildId))
-            .limit(1);
-          if (!buildRow[0] || buildRow[0].projectId !== input.projectId) {
+          if (!(await buildInProject(db, input.buildId, input.projectId))) {
             return sendError(reply, 400, "invalid_build");
           }
 

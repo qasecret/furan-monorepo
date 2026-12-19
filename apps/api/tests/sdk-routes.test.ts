@@ -1194,4 +1194,64 @@ d("SDK REST routes (Phase 4 Task 4)", () => {
     expect(body.runId).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.status).toBe("running");
   });
+
+  // `branchName` is required on the v1.1.0 shape, so leaving it out is what
+  // sends a request down the back-compat path.
+  function postLegacyRun(buildId: string) {
+    return h.app.inject({
+      method: "POST",
+      url: "/runs",
+      headers: { authorization: `Bearer ${s.memberJwt}` },
+      payload: {
+        projectId: s.projectId,
+        buildId,
+        name: "HomePage",
+        viewport: "1280x720",
+        browser: "chromium",
+      },
+    });
+  }
+
+  test("legacy POST /runs without branchName creates the run on main", async () => {
+    const res = await postLegacyRun(s.buildId);
+    expect(res.statusCode).toBe(201);
+    const { runId } = res.json() as { runId: string };
+    const [run] = await h.db
+      .select()
+      .from(testRuns)
+      .where(eq(testRuns.id, runId));
+    expect(run).toMatchObject({
+      projectId: s.projectId,
+      buildId: s.buildId,
+      branchName: "main",
+      status: "running",
+    });
+  });
+
+  test("legacy POST /runs refuses another project's build and writes nothing", async () => {
+    const [other] = await h.db
+      .insert(projects)
+      .values({ name: "legacy-other-proj" })
+      .returning();
+    const [otherBuild] = await h.db
+      .insert(builds)
+      .values({ projectId: other!.id, isRunning: true })
+      .returning();
+
+    const res = await postLegacyRun(otherBuild!.id);
+
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: "invalid_build" });
+    const attached = await h.db
+      .select({ id: testRuns.id })
+      .from(testRuns)
+      .where(eq(testRuns.buildId, otherBuild!.id));
+    expect(attached).toEqual([]);
+  });
+
+  test("legacy POST /runs with a nonexistent buildId returns 400", async () => {
+    const res = await postLegacyRun(randomUUID());
+    expect(res.statusCode).toBe(400);
+    expect(res.json()).toMatchObject({ code: "invalid_build" });
+  });
 });
