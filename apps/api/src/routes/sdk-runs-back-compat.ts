@@ -19,6 +19,9 @@ import { testRuns } from "@furan/db";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 
+import { buildInProject } from "../lib/build-in-project.js";
+import { withRequestScope } from "../lib/with-request-scope.js";
+
 const legacyBody = z.object({
   projectId: z.string().uuid(),
   buildId: z.string().uuid(),
@@ -33,7 +36,9 @@ const legacyBody = z.object({
 export async function tryLegacyCreateRunSynthesis(
   app: FastifyInstance,
   req: FastifyRequest,
-): Promise<{ runId: string; status: string; name: string } | null> {
+): Promise<
+  { runId: string; status: string; name: string } | "invalid_build" | null
+> {
   const parsed = legacyBody.safeParse(req.body);
   if (!parsed.success) return null;
   // Heuristic: presence of any legacy-only field on /runs.
@@ -44,20 +49,31 @@ export async function tryLegacyCreateRunSynthesis(
     parsed.data.device !== undefined;
   if (!isLegacy) return null;
 
-  const [row] = await app.db
-    .insert(testRuns)
-    .values({
-      projectId: parsed.data.projectId,
-      buildId: parsed.data.buildId,
-      name: parsed.data.name, // best we can do without an explicit open()
-      branchName: parsed.data.branchName ?? "main",
-      status: "running",
-    })
-    .returning({
-      id: testRuns.id,
-      status: testRuns.status,
-      name: testRuns.name,
-    });
-  if (!row) return null;
-  return { runId: row.id, status: row.status, name: row.name };
+  const { buildId, projectId, name, branchName } = parsed.data;
+  return withRequestScope(
+    app,
+    req,
+    async (db) => {
+      if (!(await buildInProject(db, buildId, projectId))) {
+        return "invalid_build";
+      }
+      const [row] = await db
+        .insert(testRuns)
+        .values({
+          projectId,
+          buildId,
+          name, // best we can do without an explicit open()
+          branchName: branchName ?? "main",
+          status: "running",
+        })
+        .returning({
+          id: testRuns.id,
+          status: testRuns.status,
+          name: testRuns.name,
+        });
+      if (!row) return null;
+      return { runId: row.id, status: row.status, name: row.name };
+    },
+    projectId,
+  );
 }
