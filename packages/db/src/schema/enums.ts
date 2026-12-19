@@ -74,3 +74,14 @@ export const checkpointDecisionEnum = pgEnum("checkpoint_decision", [
 ]);
 export type CheckpointDecision =
   (typeof checkpointDecisionEnum.enumValues)[number];
+
+// A user's (or group's) level on one project. The declaration order is load
+// bearing: the `project_access` view takes `max(role)`, which compares enum
+// values by position, so keep it lowest to highest.
+export const projectRoleEnum = pgEnum("project_role", [
+  "read",
+  "write",
+  "owner",
+]);
+
+export type ProjectRole = (typeof projectRoleEnum.enumValues)[number];

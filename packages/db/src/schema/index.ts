@@ -2,6 +2,8 @@ export * from "./enums.js";
 export * from "./users.js";
 export * from "./projects.js";
 export * from "./project_members.js";
+export * from "./groups.js";
+export * from "./project_access.js";
 export * from "./tokens.js";
 export * from "./builds.js";
 export * from "./test_variations.js";

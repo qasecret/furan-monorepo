@@ -7,6 +7,9 @@ import { createDb, type DB } from "./client.js";
 import {
   builds,
   checkpointDecisions,
+  groupMembers,
+  groupProjects,
+  groups,
   projectMembers,
   projects,
   screenshots,
@@ -227,6 +230,44 @@ describe.runIf(RUN)("RLS tenant isolation (integration, as furan_app)", () => {
     });
     const rows = await app.select({ id: testRuns.id }).from(testRuns).limit(5);
     expect(rows).toHaveLength(0);
+  });
+
+  test("a user whose only grant is through a group sees that project and its builds, and not another project's", async () => {
+    const uidG = randomUUID();
+    await owner.insert(users).values({
+      id: uidG,
+      email: `rls-g-${uidG}@t.example`,
+      hashedPassword: "x",
+      firstName: "G",
+      lastName: "G",
+      role: "editor",
+      isActive: true,
+    });
+    const [g] = await owner
+      .insert(groups)
+      .values({ name: `rls-group-${randomUUID()}` })
+      .returning({ id: groups.id });
+    try {
+      await owner.insert(groupMembers).values({ groupId: g!.id, userId: uidG });
+      await owner
+        .insert(groupProjects)
+        .values({ groupId: g!.id, projectId: projA, role: "read" });
+
+      const seen = await withUserScope(
+        app,
+        { userId: uidG, role: "editor" },
+        async (tx) => ({
+          projects: await tx.select({ id: projects.id }).from(projects),
+          builds: await tx.select({ projectId: builds.projectId }).from(builds),
+        }),
+      );
+      expect(seen.projects.map((p) => p.id)).toEqual([projA]);
+      expect(seen.builds.length).toBeGreaterThan(0);
+      expect(seen.builds.every((b) => b.projectId === projA)).toBe(true);
+    } finally {
+      await owner.delete(groups).where(eq(groups.id, g!.id));
+      await owner.delete(users).where(eq(users.id, uidG));
+    }
   });
 
   describe("checkpoint_decisions (migration 0035)", () => {
