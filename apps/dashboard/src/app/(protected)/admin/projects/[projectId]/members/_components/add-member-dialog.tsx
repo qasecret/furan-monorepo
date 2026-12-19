@@ -51,13 +51,19 @@ export function AddMemberDialog({ projectId }: Props) {
     defaultValues: { email: "" },
   });
 
+  // However the dialog closes, the next one starts empty. Resetting as it
+  // opens too drops an error that came back after it was closed.
+  const handleOpenChange = (next: boolean): void => {
+    form.reset();
+    setRole("write");
+    setOpen(next);
+  };
+
   const add = trpc.members.add.useMutation({
     onSuccess: async () => {
       await utils.members.list.invalidate({ projectId });
       toast.success("Member added");
-      form.reset();
-      setRole("write");
-      setOpen(false);
+      handleOpenChange(false);
     },
     onError: (e: { message: string }) => {
       // Map known server error messages to inline form errors so the user
@@ -77,7 +83,7 @@ export function AddMemberDialog({ projectId }: Props) {
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button data-testid="add-member-button">Add member</Button>
       </DialogTrigger>

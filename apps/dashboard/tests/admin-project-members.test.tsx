@@ -27,6 +27,8 @@ const listInvalidate = vi.fn();
 const setRoleMutate = vi.fn();
 // When set, setRole.mutate fails with this message (via the hook's onError).
 let setRoleFailure: string | null = null;
+// The same for add.mutate.
+let addFailure: string | null = null;
 
 vi.mock("@/lib/trpc", () => ({
   trpc: {
@@ -66,11 +68,13 @@ vi.mock("@/lib/trpc", () => ({
       add: {
         useMutation: (opts?: {
           onSuccess?: () => void;
-          onError?: (e: Error) => void;
+          onError?: (e: { message: string }) => void;
         }) => ({
-          mutate: addMutate,
+          mutate: (input: unknown) => {
+            addMutate(input);
+            if (addFailure !== null) opts?.onError?.({ message: addFailure });
+          },
           isPending: false,
-          ...(opts ?? {}),
         }),
       },
       setRole: {
@@ -121,6 +125,7 @@ beforeEach(() => {
   toastSuccess.mockReset();
   toastError.mockReset();
   setRoleFailure = null;
+  addFailure = null;
 });
 
 afterEach(() => {
@@ -243,6 +248,34 @@ describe("AddMemberDialog", () => {
       email: "dan@x.test",
       role: "read",
     });
+  });
+
+  test("closing without adding forgets the email, the role and any message", async () => {
+    const user = userEvent.setup();
+    addFailure = "no_user_with_that_email";
+    render(<AddMemberDialog projectId={PROJECT_ID} />);
+    await user.click(screen.getByTestId("add-member-button"));
+    await user.type(await screen.findByTestId("add-email-input"), "eve@x.test");
+    await user.click(
+      screen.getByRole("combobox", { name: "Role in this project" }),
+    );
+    await user.click(screen.getByRole("option", { name: /^Owner/ }));
+    await user.click(screen.getByTestId("submit-add"));
+    expect(await screen.findByText("No user with that email")).toBeDefined();
+
+    await user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("add-member-form")).toBeNull(),
+    );
+    await user.click(screen.getByTestId("add-member-button"));
+
+    const email = await screen.findByTestId("add-email-input");
+    expect((email as HTMLInputElement).value).toBe("");
+    expect(
+      screen.getByRole("combobox", { name: "Role in this project" })
+        .textContent,
+    ).toBe("Write");
+    expect(screen.queryByText("No user with that email")).toBeNull();
   });
 });
 

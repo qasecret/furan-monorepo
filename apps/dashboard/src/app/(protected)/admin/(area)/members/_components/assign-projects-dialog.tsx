@@ -138,9 +138,9 @@ export function AssignProjectsDialog({
         </Button>
       </DialogTrigger>
       <DialogContent>
-        <DialogHeader>
+        <DialogHeader className="min-w-0">
           <DialogTitle>Assign projects</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="break-words">
             Choose which projects {userEmail} belongs to, and which one they
             land on when they sign in.
           </DialogDescription>
