@@ -14,7 +14,8 @@ become the reference.
 ## You need
 
 - A batch with **New** steps ([step 4](first-upload.mdx)).
-- An account that can review the project (admin or editor).
+- An account that can review the project: an admin, or an editor with the
+  **Write** or **Owner** role on it.
 
 ## Steps
 
@@ -49,11 +50,15 @@ the default **Needs review** filter in **Batches**.
 
 ## If it doesn't work
 
-- **No Approve buttons:** your account may be a guest, or not a member of the
-  project. Ask an admin.
+- **No Approve buttons:** you can view this project but not review it. Either
+  your role on the project is **Read**, or your account is a guest, and guests
+  only ever have Read. Ask an admin for Write. A guest has to become an editor
+  first. See [Roles and permissions](../administration/roles-and-permissions.md).
+- **You can't see the project at all:** you were not added to it. Ask an admin.
 - **You'd rather first captures became baselines automatically:** the project
   setting **Auto-approve feature branches** (project Settings → Diff behavior)
-  does that, along with approving feature-branch runs. It is off by default,
+  does that, along with approving feature-branch runs. Only a project Owner or
+  an admin can change it. It is off by default,
   and the manual first approval above is the recommended path.
 
 ---

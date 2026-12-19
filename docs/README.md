@@ -36,6 +36,10 @@ one-file install to its first reviewed diff in seven short pages:
 - [Upgrade notes: server reads](runbooks/server-reads-upgrade.md)
 - [Row-level security](runbooks/rls-enable.md)
 
+## Administration
+
+- [Roles and permissions](administration/roles-and-permissions.md)
+
 ## Send screenshots
 
 - [Kotlin SDK](sdk/kotlin.mdx): Selenium, Playwright and Appium

@@ -42,8 +42,8 @@ export const trustFacts: TrustFact[] = [
   },
   {
     title: "Roles and an audit log",
-    text: "Owner, admin, editor and guest roles with per-project membership. Admin changes and refused tokens are audited.",
-    to: "/getting-started/create-project",
+    text: "Owner, admin, editor and guest roles, plus a Read, Write or Owner role on each project. Admin changes and refused tokens are audited.",
+    to: "/administration/roles-and-permissions",
   },
   {
     title: "Scoped CI tokens",
@@ -121,6 +121,16 @@ export const sections: LandingSection[] = [
         doc: "runbooks/server-reads-upgrade",
       },
       { label: "Row-level security", doc: "runbooks/rls-enable" },
+    ],
+  },
+  {
+    title: "Administration",
+    summary: "Who can do what, across the install and in each project.",
+    links: [
+      {
+        label: "Roles and permissions",
+        doc: "administration/roles-and-permissions",
+      },
     ],
   },
   {

@@ -44,7 +44,7 @@ export const createBody = z.object({
     .nullable()
     .optional()
     .describe(
-      "Bind the token to this project: `sdk` needs write access there, `read` needs read access. Omitted or null: every project you're a member of.",
+      "Bind the token to this project: `sdk` needs write access there, `read` needs read access. Omitted or null: every project you have access to. On each project the token can do no more than your own role there allows.",
     ),
   expiresInDays: z
     .number()

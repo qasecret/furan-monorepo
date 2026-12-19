@@ -6,8 +6,8 @@ sidebar_label: Sign in and create a project
 # 2. Sign in and create a project
 
 A project holds one application's tests, baselines and review history. Your
-tests upload screenshots into a project, and the people who review them are
-its members.
+tests upload screenshots into a project, and you choose who can view it, review
+it or change its settings.
 
 ## You need
 
@@ -42,12 +42,17 @@ Copy it now; the next steps call it `FURAN_PROJECT_ID`.
 ### Add your team (optional)
 
 1. **Admin → Members → Create user.** Enter their email, a temporary password
-   and their name, and pick the role **Editor** for people who review results.
-   Share the temporary password with them.
-2. **Admin → Projects**, open the project, then **Add member** with their
-   email.
+   and their name, and pick the role **Editor** for people who review results,
+   or **Guest** for people who only look. Share the temporary password with
+   them.
+2. **Admin → Projects**, open the project, then **Add member**. Enter their
+   email and pick a **Role in this project**: **Read** to view, **Write** to
+   review and upload, **Owner** to change the project's settings too. Guests
+   always get Read.
 
-Editors see only the projects they are members of; admins see every project.
+Editors and guests see only the projects they were added to; admins see every
+project. [Roles and permissions](../administration/roles-and-permissions.md)
+lists what each role can do.
 
 ## You should see
 

@@ -65,6 +65,12 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: "category",
+      label: "Administration",
+      collapsed: false,
+      items: ["administration/roles-and-permissions"],
+    },
+    {
+      type: "category",
       label: "Send screenshots",
       collapsed: false,
       items: [

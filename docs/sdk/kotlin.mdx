@@ -109,7 +109,9 @@ For CI, mint the token with **Access: SDK & CI** and bind it to the project in
 runs and, with `saveNewTests`, save the first baseline of a new test, but it
 can't approve a change against an existing baseline, reach other projects, or
 call admin endpoints. A refused call fails with the API's error code:
-`401 token_expired`, `403 token_project_mismatch` or `403 insufficient_scope`.
+`401 token_expired`, `403 token_project_mismatch`, `403 insufficient_scope`, or
+`403 insufficient_project_role` when the account that created the token can only
+view the project ([Roles and permissions](../administration/roles-and-permissions.md#api-tokens)).
 
 ## Playwright
 

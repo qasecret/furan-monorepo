@@ -66,8 +66,10 @@ only what this workflow needs. In the dashboard's create-token dialog
   that stays with a reviewer in the dashboard. **Read-only** suits a job that
   only reads results.
 - **Project:** pick the project in `FURAN_PROJECT_ID`. The token then works
-  there and nowhere else. **All my projects** covers the projects you're a
-  member of; even an admin's token reaches no further.
+  there and nowhere else. **All my projects** covers the projects you were
+  added to; even an admin's token reaches no further. Either way the token can
+  do no more than your own [project role](../administration/roles-and-permissions.md#api-tokens)
+  allows, and uploading needs **Write**.
 - **Expires after:** 90 days by default, up to the operator's cap
   (`FURAN_PAT_MAX_LIFETIME_DAYS`, 365 by default). Note the date: before it,
   mint a replacement, update the secret, then delete the old token.
@@ -194,19 +196,21 @@ Branch-protection rules can require `furan/baselines` to pass before merge.
 
 ## 6. Troubleshooting
 
-| Symptom                                                         | Likely cause                                                                                                                                                                                           |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `401 unauthorized` from SDK                                     | `FURAN_API_TOKEN` not exported, expired, or revoked at `/account/tokens`                                                                                                                               |
-| `401 token_expired`                                             | The token's lifetime is over: mint a replacement at `/account/tokens` and update the `FURAN_API_TOKEN` secret                                                                                          |
-| `403 token_project_mismatch`                                    | The token is bound to a different project than `FURAN_PROJECT_ID`                                                                                                                                      |
-| `403 insufficient_scope`                                        | A read-only token tried to upload or approve: mint an SDK & CI token                                                                                                                                   |
-| `404 project not found`                                         | Wrong `FURAN_PROJECT_ID`, or the token user is not a member of that project                                                                                                                            |
-| `FuranNoBaselineException` on a first run                       | Expected — the test has no baseline yet. Approve the run in the dashboard (Save as baseline), or set the project's `autoApproveFeature=true`, or `FURAN_SOFT_ASSERT=true` to tolerate first runs in CI |
-| Chrome fails to start in CI                                     | Add `uses: browser-actions/setup-chrome@v1` before `./gradlew test`                                                                                                                                    |
-| Sticky comment not appearing on PR                              | Furan GitHub App not installed on the repo, or `installations.project_id` is still NULL; otherwise see check 6 in [github-app.md](./github-app.md#5-check-it-works)                                    |
-| `furan/baselines` check stays `pending`                         | A test of the build is still `running`: diff worker not running, or the run's snapshots failed to enqueue — check worker logs                                                                          |
-| `FuranConfigException: FURAN_BUILD_ID must be a Furan build id` | `FURAN_BUILD_ID` was set to a commit SHA or run number. Use `FURAN_CI_BUILD_ID` to group a workflow run's tests                                                                                        |
-| Every test is its own batch                                     | `FURAN_CI_BUILD_ID` is not set, or the SDK is older than 5.1                                                                                                                                           |
+| Symptom                                                         | Likely cause                                                                                                                                                                                                                                        |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `401 unauthorized` from SDK                                     | `FURAN_API_TOKEN` not exported, expired, or revoked at `/account/tokens`                                                                                                                                                                            |
+| `401 token_expired`                                             | The token's lifetime is over: mint a replacement at `/account/tokens` and update the `FURAN_API_TOKEN` secret                                                                                                                                       |
+| `403 token_project_mismatch`                                    | The token is bound to a different project than `FURAN_PROJECT_ID`                                                                                                                                                                                   |
+| `403 insufficient_project_role`                                 | The token user can view that project but not upload to it: their project role is Read, or they are a guest. Ask an admin for **Write**, or use a token from an account that has it ([roles](../administration/roles-and-permissions.md#api-tokens)) |
+| `403 insufficient_scope`                                        | A read-only token tried to upload or approve: mint an SDK & CI token                                                                                                                                                                                |
+| `403 not_a_project_member`                                      | The token user is not a member of that project, or `FURAN_PROJECT_ID` is wrong (a non-admin token cannot be a member of a missing project)                                                                                                          |
+| `404 project_not_found`                                         | An admin token with a `FURAN_PROJECT_ID` that does not exist                                                                                                                                                                                        |
+| `FuranNoBaselineException` on a first run                       | Expected — the test has no baseline yet. Approve the run in the dashboard (Save as baseline), or set the project's `autoApproveFeature=true`, or `FURAN_SOFT_ASSERT=true` to tolerate first runs in CI                                              |
+| Chrome fails to start in CI                                     | Add `uses: browser-actions/setup-chrome@v1` before `./gradlew test`                                                                                                                                                                                 |
+| Sticky comment not appearing on PR                              | Furan GitHub App not installed on the repo, or `installations.project_id` is still NULL; otherwise see check 6 in [github-app.md](./github-app.md#5-check-it-works)                                                                                 |
+| `furan/baselines` check stays `pending`                         | A test of the build is still `running`: diff worker not running, or the run's snapshots failed to enqueue — check worker logs                                                                                                                       |
+| `FuranConfigException: FURAN_BUILD_ID must be a Furan build id` | `FURAN_BUILD_ID` was set to a commit SHA or run number. Use `FURAN_CI_BUILD_ID` to group a workflow run's tests                                                                                                                                     |
+| Every test is its own batch                                     | `FURAN_CI_BUILD_ID` is not set, or the SDK is older than 5.1                                                                                                                                                                                        |
 
 For deeper debugging, read the run with `GET <FURAN_API_URL>/runs/<runId>`, follow
 its events with `GET <FURAN_API_URL>/api/v1/runs/<runId>/events` (SSE), or

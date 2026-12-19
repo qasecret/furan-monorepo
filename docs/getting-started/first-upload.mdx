@@ -188,7 +188,10 @@ expected, and the next step is where you set it.
 - **401 Unauthorized:** the token is wrong or deleted; see
   [step 3](create-token.md).
 - **403 or 404 on the project:** the token's account isn't a member of the
-  project, or `FURAN_PROJECT_ID` is wrong.
+  project, or `FURAN_PROJECT_ID` is wrong. `403 insufficient_project_role`
+  means the account is a member but can only view the project: ask an admin
+  for the **Write** role (see
+  [Roles and permissions](../administration/roles-and-permissions.md)).
 - **The batch stays Running:** the diff worker may be stuck; see
   [Diff queue backlog](../runbooks/diff-queue-backlog.md).
 
