@@ -2,6 +2,13 @@ import { z } from "zod";
 
 import { parseTrustProxy } from "./lib/trust-proxy.js";
 
+/**
+ * compose.yml forwards an optional setting as `${NAME:-}`, so one the operator
+ * left out arrives as an empty string.
+ */
+const emptyAsUnset = (value: unknown): unknown =>
+  value === "" ? undefined : value;
+
 export const envSchema = z.object({
   NODE_ENV: z
     .enum(["development", "test", "production"])
@@ -20,7 +27,18 @@ export const envSchema = z.object({
   DATABASE_URL_APP: z.string().min(1).optional(),
   REDIS_URL: z.string().default("redis://localhost:6379"),
 
-  JWT_SECRET: z.string().min(32, "JWT_SECRET must be ≥32 chars (fail-closed)"),
+  /**
+   * Signs dashboard sessions. The `.env.example` placeholder is public and
+   * longer than 32 chars, so it needs its own check: anyone could forge an
+   * admin session on an install that kept it.
+   */
+  JWT_SECRET: z
+    .string()
+    .min(32, "JWT_SECRET must be ≥32 chars (fail-closed)")
+    .refine(
+      (v) => !/^[\s"']*change-me/i.test(v),
+      "JWT_SECRET must be replaced from .env.example placeholder",
+    ),
   JWT_EXPIRY: z.string().default("7d"),
 
   S3_ENDPOINT: z.string().url().default("http://localhost:9000"),
@@ -38,24 +56,30 @@ export const envSchema = z.object({
    * table is empty at API startup, seeds a single admin row with these
    * credentials. Ignored once any user exists. Placeholder values from
    * `.env.example` (`change-me*`) are refused so the API fails closed if
-   * the operator forgets to fill them in.
+   * the operator forgets to fill them in. Empty counts as unset.
    */
-  FURAN_BOOTSTRAP_ADMIN_EMAIL: z
-    .string()
-    .email()
-    .refine(
-      (v) => v !== "change-me",
-      "FURAN_BOOTSTRAP_ADMIN_EMAIL must be replaced from .env.example placeholder",
-    )
-    .optional(),
-  FURAN_BOOTSTRAP_ADMIN_PASSWORD: z
-    .string()
-    .min(8, "FURAN_BOOTSTRAP_ADMIN_PASSWORD must be ≥8 chars")
-    .refine(
-      (v) => !v.startsWith("change-me-run:"),
-      "FURAN_BOOTSTRAP_ADMIN_PASSWORD must be replaced from .env.example placeholder",
-    )
-    .optional(),
+  FURAN_BOOTSTRAP_ADMIN_EMAIL: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .email()
+      .refine(
+        (v) => v !== "change-me",
+        "FURAN_BOOTSTRAP_ADMIN_EMAIL must be replaced from .env.example placeholder",
+      )
+      .optional(),
+  ),
+  FURAN_BOOTSTRAP_ADMIN_PASSWORD: z.preprocess(
+    emptyAsUnset,
+    z
+      .string()
+      .min(8, "FURAN_BOOTSTRAP_ADMIN_PASSWORD must be ≥8 chars")
+      .refine(
+        (v) => !v.startsWith("change-me-run:"),
+        "FURAN_BOOTSTRAP_ADMIN_PASSWORD must be replaced from .env.example placeholder",
+      )
+      .optional(),
+  ),
 
   // CORS allowlist for browser-side calls from the dashboard. Comma-separate
   // for multiple origins (e.g. dev + staging). Required because the dashboard

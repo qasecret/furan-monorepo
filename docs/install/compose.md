@@ -26,7 +26,7 @@ cd furan-monorepo
 cp .env.example .env
 ```
 
-Open `.env` in your editor and replace **five** placeholder values — three secrets plus your first admin's login. The example ships them as `change-me…`, and the api **fails closed and refuses to boot** until every one is replaced.
+Open `.env` in your editor and replace **five** placeholder values — three secrets plus your first admin's login. The example ships them as `change-me…`. Replace every one: the api **refuses to boot** while `JWT_SECRET` or either admin value is still a placeholder, but it does not check `POSTGRES_PASSWORD` or `MINIO_ROOT_PASSWORD`.
 
 ```bash
 # Generate each value and paste it into the matching key in .env:
@@ -43,7 +43,7 @@ openssl rand -hex 24
 openssl rand -hex 24
 ```
 
-Required keys in `.env` (the api rejects the `change-me` placeholders for all of them):
+Required keys in `.env`:
 
 | Key                              | Purpose                                                 |
 | -------------------------------- | ------------------------------------------------------- |
@@ -103,7 +103,7 @@ You now have everything needed to send your first snapshot: continue with [Send 
 
 ## Adding more admins or resetting a password
 
-After the bootstrap admin exists, use the `seed-admin` CLI to add more admins or the `reset-password` CLI to recover an account.
+Use the `seed-admin` CLI to add more admins, or to create the first one if you left the bootstrap settings out (releases newer than v1.1.35), and the `reset-password` CLI to recover an account.
 
 Add another admin:
 
