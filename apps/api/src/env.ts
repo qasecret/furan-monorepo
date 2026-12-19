@@ -4,8 +4,7 @@ import { parseTrustProxy } from "./lib/trust-proxy.js";
 
 /**
  * compose.yml forwards an optional setting as `${NAME:-}`, so one the operator
- * left out arrives as an empty string. Not a union with `""`: that would hide
- * the field's own error messages behind a generic one.
+ * left out arrives as an empty string.
  */
 const emptyAsUnset = (value: unknown): unknown =>
   value === "" ? undefined : value;

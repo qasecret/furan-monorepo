@@ -35,7 +35,9 @@ the first boot, from `FURAN_BOOTSTRAP_ADMIN_PASSWORD` (default
 
 **API exits at boot with `FURAN_BOOTSTRAP_ADMIN_EMAIL must be replaced from .env.example placeholder` (or the same for `_PASSWORD`).** You forgot to edit the two new keys at the top of `.env`. Either replace `change-me` / `change-me-run: openssl rand -hex 24` with real values (the API will then seed a first admin) — or, on a release newer than v1.1.35, remove both lines entirely and seed via the `seed-admin` CLI (see [Adding more admins or resetting a password](../install/compose.md#adding-more-admins-or-resetting-a-password)).
 
-**API exits at boot with `"FURAN_BOOTSTRAP_ADMIN_EMAIL":["Invalid email address"]` after you removed or emptied the two `FURAN_BOOTSTRAP_ADMIN_*` lines.** Releases up to v1.1.35 read the missing values as empty ones and refuse them. Upgrade, or put a real email and a password of at least 8 characters back in `.env`; once any user exists they are ignored.
+**API exits at boot with `Invalid environment`, naming `FURAN_BOOTSTRAP_ADMIN_EMAIL` and `Invalid email address`, after you removed or emptied the two `FURAN_BOOTSTRAP_ADMIN_*` lines.** Releases up to v1.1.35 read the missing values as empty ones and refuse them. Upgrade, or put a real email and a password of at least 8 characters back in `.env`; no second admin is created once any user exists.
+
+**The api runs, but no first admin was created, and its log says `bootstrap_admin_partial_env_ignored`.** Only one of `FURAN_BOOTSTRAP_ADMIN_EMAIL` and `FURAN_BOOTSTRAP_ADMIN_PASSWORD` has a value. Set both and recreate the api container, or use the `seed-admin` CLI.
 
 **API exits at boot with `JWT_SECRET must be ≥32 chars`.** Generate a new one with `openssl rand -hex 32` and restart the api container.
 

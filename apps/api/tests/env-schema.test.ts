@@ -28,6 +28,17 @@ describe("envSchema bootstrap fields", () => {
     expect(env.FURAN_BOOTSTRAP_ADMIN_PASSWORD).toBeUndefined();
   });
 
+  // Seeding needs both, so this boots with a warning and no admin.
+  it("treats one empty value as unset and keeps the other", () => {
+    const env = envSchema.parse({
+      ...VALID_BASE,
+      FURAN_BOOTSTRAP_ADMIN_EMAIL: "you@example.test",
+      FURAN_BOOTSTRAP_ADMIN_PASSWORD: "",
+    });
+    expect(env.FURAN_BOOTSTRAP_ADMIN_EMAIL).toBe("you@example.test");
+    expect(env.FURAN_BOOTSTRAP_ADMIN_PASSWORD).toBeUndefined();
+  });
+
   // What the api prints at boot, and what the troubleshooting guide quotes.
   it("names the placeholder in each field's own error", () => {
     const result = envSchema.safeParse({
