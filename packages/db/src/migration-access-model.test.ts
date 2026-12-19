@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import type { UserRole } from "@furan/shared-types";
 import { sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -18,11 +19,13 @@ import {
   users,
   and,
   type DB,
+  type Tx,
 } from "./index.js";
 
 /**
- * Migration `0048_access_model`: `project_members.role` (default `write`), the
- * group tables, and the `project_access` view that folds direct and group
+ * Migration `0048_access_model`: `project_members.role` (a guest's existing rows
+ * become `read`, everyone else's `write`, which is also the default), the group
+ * tables, and the `project_access` view that folds direct and group
  * grants into one row per (user, project) with the highest role and the
  * earliest grant time.
  *
@@ -67,7 +70,7 @@ describe.runIf(RUN_INTEGRATION)("0048_access_model migration", () => {
     await close();
   });
 
-  const newUser = async (role: "editor" | "guest" = "editor") => {
+  const newUser = async (role: UserRole = "editor") => {
     const id = randomUUID();
     await db.insert(users).values({
       id,
@@ -117,56 +120,75 @@ describe.runIf(RUN_INTEGRATION)("0048_access_model migration", () => {
     expect(row?.role).toBe("write");
   });
 
-  it("the migration keeps every project_members row, a guest's included, and does not touch users.email", async () => {
-    const guestId = await newUser("guest");
-    const editorId = await newUser();
+  it("the migration gives guests read and everyone else write, and changes nothing else", async () => {
     const projectId = await newProject();
+    const otherProjectId = await newProject();
+    const guestId = await newUser("guest");
     await db.insert(projectMembers).values([
       { userId: guestId, projectId },
-      { userId: editorId, projectId },
+      { userId: guestId, projectId: otherProjectId },
+      { userId: await newUser("editor"), projectId },
+      { userId: await newUser("admin"), projectId },
+      { userId: await newUser("owner"), projectId },
     ]);
-    const emailsBefore = await db
-      .select({ id: users.id, email: users.email })
-      .from(users);
-    const countBefore = (
-      await db.select({ id: projectMembers.id }).from(projectMembers)
-    ).length;
 
-    const statement = MIGRATION_SQL.split("--> statement-breakpoint")
-      .map((s) => s.trim())
-      .find((s) => s.startsWith('ALTER TABLE "project_members" ADD COLUMN'));
-    expect(statement).toBeDefined();
+    // The migration's own statements on tables that hold user data.
+    const statements = MIGRATION_SQL.split("--> statement-breakpoint")
+      .map((s) => s.replace(/^\s*--.*$/gm, "").trim())
+      .filter((s) =>
+        /^(ALTER TABLE|UPDATE|DELETE FROM|INSERT INTO|TRUNCATE)\s+"?(project_members|users|projects)\b/i.test(
+          s,
+        ),
+      );
 
-    let seen:
-      | { count: number; guestRole: string; emails: typeof emailsBefore }
-      | undefined;
+    // Every row as JSON, so a column this test does not know about counts too.
+    const rows = async (tx: Tx) => ({
+      members: await tx.execute<{ id: string; row: string }>(
+        sql`SELECT id, (to_jsonb(m) - 'role')::text AS row FROM project_members m ORDER BY id`,
+      ),
+      users: await tx.execute<{ row: string }>(
+        sql`SELECT to_jsonb(u)::text AS row FROM users u ORDER BY id`,
+      ),
+      projects: await tx.execute<{ row: string }>(
+        sql`SELECT to_jsonb(p)::text AS row FROM projects p ORDER BY id`,
+      ),
+    });
+
+    let before: Awaited<ReturnType<typeof rows>> | undefined;
+    let after: Awaited<ReturnType<typeof rows>> | undefined;
+    let roles: Array<{ globalRole: string; role: string }> = [];
     await expect(
       db.transaction(async (tx) => {
         // Put the table back to its pre-migration shape (the view depends on
-        // the column), then run the migration's own statement.
+        // the column), then run the migration's own statements.
         await tx.execute(sql`SET LOCAL client_min_messages = warning`);
         await tx.execute(
           sql`ALTER TABLE project_members DROP COLUMN role CASCADE`,
         );
-        await tx.execute(sql.raw(statement!.replace(/;$/, "")));
-        const after = await tx
-          .select({ id: projectMembers.id })
-          .from(projectMembers);
-        const [guest] = await tx
-          .select({ role: projectMembers.role })
+        before = await rows(tx);
+        for (const statement of statements) {
+          await tx.execute(sql.raw(statement.replace(/;$/, "")));
+        }
+        after = await rows(tx);
+        roles = await tx
+          .selectDistinct({
+            globalRole: users.role,
+            role: projectMembers.role,
+          })
           .from(projectMembers)
-          .where(eq(projectMembers.userId, guestId));
-        const emails = await tx
-          .select({ id: users.id, email: users.email })
-          .from(users);
-        seen = { count: after.length, guestRole: guest!.role, emails };
+          .innerJoin(users, eq(users.id, projectMembers.userId));
         throw new Rollback();
       }),
     ).rejects.toBeInstanceOf(Rollback);
 
-    expect(seen?.count).toBe(countBefore);
-    expect(seen?.guestRole).toBe("write");
-    expect(seen?.emails).toEqual(emailsBefore);
+    expect(before?.members.length).toBeGreaterThanOrEqual(5);
+    expect(after).toEqual(before);
+    expect(roles.map((r) => `${r.globalRole}: ${r.role}`).sort()).toEqual([
+      "admin: write",
+      "editor: write",
+      "guest: read",
+      "owner: write",
+    ]);
   });
 
   it("the view returns the highest of a direct and a group role", async () => {

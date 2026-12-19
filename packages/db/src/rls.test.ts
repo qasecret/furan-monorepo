@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 
 import { createDb, type DB } from "./client.js";
@@ -296,6 +296,59 @@ describe.runIf(RUN)("RLS tenant isolation (integration, as furan_app)", () => {
     } finally {
       await owner.delete(groups).where(eq(groups.id, g!.id));
       await owner.delete(users).where(eq(users.id, uidG));
+    }
+  });
+
+  test("an unscoped select on project_access shows no grant from a project the caller is not in", async () => {
+    // Co-members are visible, as they are in project_members (0033): C is in
+    // project A with the caller, B is not.
+    const uidC = randomUUID();
+    await owner.insert(users).values({
+      id: uidC,
+      email: `rls-c-${uidC}@t.example`,
+      hashedPassword: "x",
+      firstName: "C",
+      lastName: "C",
+      role: "editor",
+      isActive: true,
+    });
+    try {
+      await owner
+        .insert(projectMembers)
+        .values({ userId: uidC, projectId: projA, role: "owner" });
+      // Deliberately no user_id filter. Only direct grants are seeded here:
+      // the group tables carry no policy (see migration 0048).
+      const unscoped = (tx: DB) =>
+        tx
+          .select({
+            userId: projectAccess.userId,
+            projectId: projectAccess.projectId,
+          })
+          .from(projectAccess)
+          .where(inArray(projectAccess.projectId, [projA, projB]));
+      const byUser = (a: { userId: string }, b: { userId: string }) =>
+        a.userId.localeCompare(b.userId);
+
+      const asA = await withUserScope(
+        app,
+        { userId: uidA, role: "editor" },
+        unscoped,
+      );
+      expect(asA.sort(byUser)).toEqual(
+        [
+          { userId: uidA, projectId: projA },
+          { userId: uidC, projectId: projA },
+        ].sort(byUser),
+      );
+      const asB = await withUserScope(
+        app,
+        { userId: uidB, role: "editor" },
+        unscoped,
+      );
+      expect(asB).toEqual([{ userId: uidB, projectId: projB }]);
+      expect(await unscoped(app), "no identity").toEqual([]);
+    } finally {
+      await owner.delete(users).where(eq(users.id, uidC));
     }
   });
 
