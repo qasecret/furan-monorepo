@@ -59,10 +59,10 @@ export function ProjectMembersTable({ projectId }: Props) {
                   <Badge
                     className={cn(
                       "border-transparent capitalize",
-                      roleStyle(m.role),
+                      roleStyle(m.globalRole),
                     )}
                   >
-                    {m.role}
+                    {m.globalRole}
                   </Badge>
                 </TableCell>
                 <TableCell className="tabular-nums text-fg-muted">

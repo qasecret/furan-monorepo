@@ -1787,6 +1787,15 @@
             "application/json": {
               "schema": {
                 "properties": {
+                  "role": {
+                    "default": "write",
+                    "enum": [
+                      "read",
+                      "write",
+                      "owner"
+                    ],
+                    "type": "string"
+                  },
                   "userId": {
                     "format": "uuid",
                     "type": "string"
@@ -1818,6 +1827,14 @@
                       "format": "uuid",
                       "type": "string"
                     },
+                    "role": {
+                      "enum": [
+                        "read",
+                        "write",
+                        "owner"
+                      ],
+                      "type": "string"
+                    },
                     "userId": {
                       "format": "uuid",
                       "type": "string"
@@ -1827,6 +1844,7 @@
                     "id",
                     "projectId",
                     "userId",
+                    "role",
                     "createdAt"
                   ],
                   "type": "object"

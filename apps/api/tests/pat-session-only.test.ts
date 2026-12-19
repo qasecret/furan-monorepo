@@ -416,7 +416,7 @@ d("API tokens are session-subordinate (ADR-064 step A)", () => {
       await expect(caller.auditLog.list.query({})).resolves.toBeDefined();
       await expect(
         caller.members.listUserProjects.query({ userId: s.editor.id }),
-      ).resolves.toEqual([s.projectId]);
+      ).resolves.toEqual([{ projectId: s.projectId, role: "owner" }]);
       await expect(
         caller.analytics.summary.query({ days: 7 }),
       ).resolves.toBeDefined();

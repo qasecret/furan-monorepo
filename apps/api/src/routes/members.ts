@@ -1,13 +1,18 @@
 import { and, eq, projectMembers, users } from "@furan/db";
+import { projectRoleSchema } from "@furan/shared-types";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
 import { requireRole } from "../hooks/require-role.js";
 import { emitAudit } from "../lib/emit-audit.js";
 import { sendError } from "../lib/errors.js";
+import { storedGrantRole } from "../lib/member-grants.js";
 import { withRequestScope } from "../lib/with-request-scope.js";
 
-export const addBody = z.object({ userId: z.string().uuid() });
+export const addBody = z.object({
+  userId: z.string().uuid(),
+  role: projectRoleSchema.default("write"),
+});
 
 export const paramsAdd = z.object({ id: z.string().uuid() });
 export const paramsRemove = z.object({
@@ -19,6 +24,7 @@ export const memberResponse = z.object({
   id: z.string().uuid(),
   projectId: z.string().uuid(),
   userId: z.string().uuid(),
+  role: projectRoleSchema,
   createdAt: z.date(),
 });
 
@@ -48,7 +54,7 @@ export async function registerMembersRoutes(
           // rather than a raw FK-violation 500 (onConflictDoNothing only
           // swallows the unique conflict, not the FK).
           const [target] = await db
-            .select({ id: users.id })
+            .select({ id: users.id, role: users.role })
             .from(users)
             .where(eq(users.id, bodyParsed.data.userId))
             .limit(1);
@@ -60,6 +66,7 @@ export async function registerMembersRoutes(
             .values({
               userId: bodyParsed.data.userId,
               projectId: paramsParsed.data.id,
+              role: storedGrantRole(target.role, bodyParsed.data.role),
             })
             .onConflictDoNothing()
             .returning();
@@ -75,7 +82,7 @@ export async function registerMembersRoutes(
               action: "member.add",
               targetType: "project",
               targetId: paramsParsed.data.id,
-              metadata: { userId: bodyParsed.data.userId },
+              metadata: { userId: bodyParsed.data.userId, role: row.role },
             },
             req.log,
           );

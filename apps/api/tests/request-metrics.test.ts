@@ -205,7 +205,7 @@ d("request and procedure latency metrics (full app)", () => {
     projectId = project!.id;
     await h.db
       .insert(projectMembers)
-      .values({ userId: member.id, projectId: project!.id });
+      .values({ userId: member.id, projectId: project!.id, role: "owner" });
     memberId = member.id;
     memberJwt = h.app.jwt.sign({ sub: member.id, role: "editor" });
     outsiderJwt = h.app.jwt.sign({ sub: outsider.id, role: "editor" });

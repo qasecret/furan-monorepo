@@ -154,7 +154,7 @@ export async function registerProjectsRoutes(
           req.log.warn({ name: parsed.data.name }, "project_create_conflict");
           return sendError(reply, 409, "project_name_taken");
         }
-        // Auto-add the creator as a project member with write access.
+        // Auto-add the creator as a project member with the owner role.
         // Admins already bypass the membership gate everywhere, but the row
         // materializes their relationship for: (a) the project's member list
         // under /admin/projects/:id/members, (b) the RLS flip (ADR-058) where
@@ -162,7 +162,7 @@ export async function registerProjectsRoutes(
         // in environments that drop a user to editor post-bootstrap.
         await db
           .insert(projectMembers)
-          .values({ projectId: created.id, userId: creatorId })
+          .values({ projectId: created.id, userId: creatorId, role: "owner" })
           .onConflictDoNothing();
         // Creator gained a project → invalidate their cached set (ADR-058).
         await app.memberProjectsCache?.del(creatorId);

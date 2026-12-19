@@ -1,5 +1,6 @@
 "use client";
 
+import type { ProjectRole } from "@furan/shared-types";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -52,6 +53,8 @@ export function AssignProjectsDialog({
 
   // Local edit state, seeded from the server when the dialog opens.
   const [checked, setChecked] = useState<Set<string>>(new Set());
+  // Each project the person already has, with its role: saving keeps it.
+  const [roles, setRoles] = useState<Map<string, ProjectRole>>(new Map());
   const [selectedDefault, setSelectedDefault] = useState<string | null>(
     defaultProjectId,
   );
@@ -67,7 +70,8 @@ export function AssignProjectsDialog({
   useEffect(() => {
     if (!open) return;
     if (membership.data) {
-      setChecked(new Set(membership.data));
+      setChecked(new Set(membership.data.map((g) => g.projectId)));
+      setRoles(new Map(membership.data.map((g) => [g.projectId, g.role])));
     }
     setSelectedDefault(defaultProjectId);
   }, [open, membership.data, defaultProjectId]);
@@ -103,7 +107,11 @@ export function AssignProjectsDialog({
   const onSave = (): void => {
     setProjects.mutate({
       userId,
-      projectIds: [...checked],
+      // Existing grants keep their role; newly ticked projects get `write`.
+      projects: [...checked].map((projectId) => ({
+        projectId,
+        role: roles.get(projectId) ?? "write",
+      })),
       // Guard: the default must be one of the checked projects (or null).
       defaultProjectId:
         selectedDefault && checked.has(selectedDefault)

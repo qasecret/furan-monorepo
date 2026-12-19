@@ -58,10 +58,6 @@ export function AddMemberDialog({ projectId }: Props) {
       // sees the issue next to the input rather than as a transient toast.
       if (e.message === "no_user_with_that_email") {
         form.setError("email", { message: "No user with that email" });
-      } else if (e.message === "user_must_be_editor_role") {
-        form.setError("email", {
-          message: "User must have the 'editor' role to be added",
-        });
       } else if (e.message === "already_a_member") {
         form.setError("email", { message: "Already a member of this project" });
       } else {
@@ -83,7 +79,7 @@ export function AddMemberDialog({ projectId }: Props) {
         <DialogHeader>
           <DialogTitle>Add member</DialogTitle>
           <DialogDescription>
-            Add an existing editor user to this project by email.
+            Add an existing user to this project by email.
           </DialogDescription>
         </DialogHeader>
         <Form {...form}>

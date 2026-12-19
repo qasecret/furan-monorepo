@@ -145,7 +145,7 @@ const NO_TOURS = `(() => {
 /** What a user's project assignment was, to put it back afterwards. */
 interface Assignment {
   userId: string;
-  projectIds: string[];
+  projects: { projectId: string; role: "read" | "write" | "owner" }[];
   defaultProjectId: string | null;
 }
 
@@ -395,7 +395,7 @@ test.describe.serial("ui: keyboard review", () => {
     const me = await api.me(admin);
     restore = {
       userId: me.id,
-      projectIds: await api.listUserProjects(admin, me.id),
+      projects: await api.listUserProjects(admin, me.id),
       defaultProjectId: me.defaultProjectId ?? null,
     };
 
@@ -463,7 +463,7 @@ test.describe.serial("ui: keyboard review", () => {
     // project), keeping every membership the admin already had.
     await api.setUserProjects(admin, {
       userId: me.id,
-      projectIds: [...new Set([...restore.projectIds, projectId])],
+      projects: [...restore.projects, { projectId, role: "write" }],
       defaultProjectId: projectId,
     });
 

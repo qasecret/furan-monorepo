@@ -1,4 +1,4 @@
-import { projectMembers, projects, users } from "@furan/db";
+import { eq, projectMembers, projects, users } from "@furan/db";
 import {
   afterAll,
   beforeAll,
@@ -18,6 +18,7 @@ const d = skip ? describe.skip : describe;
 
 interface Seeded {
   adminJwt: string;
+  adminId: string;
 }
 
 async function seed(h: TestApp): Promise<Seeded> {
@@ -38,7 +39,10 @@ async function seed(h: TestApp): Promise<Seeded> {
     .returning();
   if (!admin) throw new Error("admin not seeded");
 
-  return { adminJwt: h.app.jwt.sign({ sub: admin.id, role: "admin" }) };
+  return {
+    adminJwt: h.app.jwt.sign({ sub: admin.id, role: "admin" }),
+    adminId: admin.id,
+  };
 }
 
 d("POST /projects — error mapping (F7)", () => {
@@ -70,6 +74,16 @@ d("POST /projects — error mapping (F7)", () => {
     const res = await create(s.adminJwt, "Strict by default");
     expect(res.statusCode).toBe(201);
     expect(res.json()).toMatchObject({ diffThreshold: 0 });
+  });
+
+  test("the project creator's row is owner", async () => {
+    const res = await create(s.adminJwt, "Owned");
+    expect(res.statusCode).toBe(201);
+    const rows = await h.db
+      .select({ userId: projectMembers.userId, role: projectMembers.role })
+      .from(projectMembers)
+      .where(eq(projectMembers.projectId, res.json().id));
+    expect(rows).toEqual([{ userId: s.adminId, role: "owner" }]);
   });
 
   test("a duplicate project name is reported as 409 project_name_taken", async () => {

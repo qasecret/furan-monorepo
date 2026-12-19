@@ -19,12 +19,16 @@ vi.mock("next/navigation", () => ({
 }));
 
 const setProjectsMutate = vi.fn();
-// The user already belongs to p1 + p2 (drives the pre-checked boxes).
-const MEMBERSHIP = ["p1", "p2"];
+// The user already belongs to p1 + p2 (drives the pre-checked boxes), p2 as an
+// owner: saving must keep that role.
+const MEMBERSHIP: { projectId: string; role: "read" | "write" | "owner" }[] = [
+  { projectId: "p1", role: "write" },
+  { projectId: "p2", role: "owner" },
+];
 
 // Mutable so individual tests can exercise the loading / error gate.
 let membershipResult: {
-  data: string[] | undefined;
+  data: typeof MEMBERSHIP | undefined;
   isLoading: boolean;
   isError: boolean;
 } = { data: MEMBERSHIP, isLoading: false, isError: false };
@@ -142,12 +146,21 @@ describe("AssignProjectsDialog", () => {
     const [payload] = setProjectsMutate.mock.calls[0] as [
       {
         userId: string;
-        projectIds: string[];
+        projects: { projectId: string; role: string }[];
         defaultProjectId: string | null;
       },
     ];
     expect(payload.userId).toBe(USER_ID);
-    expect([...payload.projectIds].sort()).toEqual(["p1", "p2", "p3"]);
+    // Existing grants keep their role; the newly ticked p3 gets write.
+    expect(
+      [...payload.projects].sort((a, b) =>
+        a.projectId.localeCompare(b.projectId),
+      ),
+    ).toEqual([
+      { projectId: "p1", role: "write" },
+      { projectId: "p2", role: "owner" },
+      { projectId: "p3", role: "write" },
+    ]);
     expect(payload.defaultProjectId).toBe("p3");
   });
 
@@ -171,11 +184,11 @@ describe("AssignProjectsDialog", () => {
     expect(setProjectsMutate).toHaveBeenCalledTimes(1);
     const [payload] = setProjectsMutate.mock.calls[0] as [
       {
-        projectIds: string[];
+        projects: { projectId: string; role: string }[];
         defaultProjectId: string | null;
       },
     ];
-    expect([...payload.projectIds].sort()).toEqual(["p2"]);
+    expect(payload.projects).toEqual([{ projectId: "p2", role: "owner" }]);
     expect(payload.defaultProjectId).toBeNull();
   });
 
