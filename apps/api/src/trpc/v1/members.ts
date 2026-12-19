@@ -166,7 +166,7 @@ export const membersRouter = t.router({
       }
       if (grant.role === to) return { updated: false };
 
-      await ctx.db
+      const updated = await ctx.db
         .update(projectMembers)
         .set({ role: to })
         .where(
@@ -174,7 +174,12 @@ export const membersRouter = t.router({
             eq(projectMembers.projectId, input.projectId),
             eq(projectMembers.userId, input.userId),
           ),
-        );
+        )
+        .returning({ id: projectMembers.id });
+      // The grant was removed since it was read.
+      if (updated.length === 0) {
+        throw new TRPCError({ code: "NOT_FOUND", message: "not_a_member" });
+      }
       await ctx.req.server.memberProjectsCache?.del(input.userId);
       await emitAudit(
         ctx.db,

@@ -10,6 +10,7 @@ import {
   projectMembers,
   projects,
   screenshots,
+  sql,
   testRuns,
   testVariations,
   users,
@@ -449,6 +450,53 @@ d("tRPC members router", () => {
         .from(auditLog)
         .where(eq(auditLog.action, "member.role_changed")),
     ).toHaveLength(1);
+  });
+
+  test("setRole: a grant removed meanwhile is not_a_member, and writes no audit row", async () => {
+    const client = makeClient(baseUrl, s.adminJwt);
+    let call: Promise<unknown> | undefined;
+    // Removed but not committed: setRole still reads the grant, then waits
+    // for this transaction before it can update the row.
+    await h.db.transaction(async (tx) => {
+      await tx
+        .delete(projectMembers)
+        .where(
+          and(
+            eq(projectMembers.projectId, s.projectId),
+            eq(projectMembers.userId, s.editorMemberId),
+          ),
+        );
+      const [me] = await tx.execute<{ pid: number }>(
+        sql`SELECT pg_backend_pid() AS pid`,
+      );
+      call = client.members.setRole
+        .mutate({
+          projectId: s.projectId,
+          userId: s.editorMemberId,
+          role: "read",
+        })
+        .catch((err: unknown) => err);
+      await vi.waitFor(
+        async () => {
+          const blocked = await h.db.execute(
+            sql`SELECT 1 FROM pg_stat_activity WHERE ${me!.pid}::int = ANY(pg_blocking_pids(pid))`,
+          );
+          expect(blocked).toHaveLength(1);
+        },
+        { timeout: 5000 },
+      );
+    });
+    expect(await call).toMatchObject({
+      message: "not_a_member",
+      data: { code: "NOT_FOUND" },
+    });
+    expect(cacheDel).not.toHaveBeenCalled();
+    expect(
+      await h.db
+        .select()
+        .from(auditLog)
+        .where(eq(auditLog.action, "member.role_changed")),
+    ).toEqual([]);
   });
 
   test("add and remove clear the target's member-projects cache", async () => {
