@@ -49,9 +49,10 @@ editors can no longer change project settings.
 
 **After you upgrade**
 
-Everyone who was added to a project has Write there, so reviewing and CI
-uploads keep working. Guests have Read. If you make a guest an editor, they
-still have Read until you choose another role for them.
+Guests have Read on the projects they were added to. If you make a guest an
+editor, they still have Read until you choose another role for them. Everyone
+else who was added to a project has Write there, so reviewing and CI uploads
+keep working.
 
 - **Editors need the project Owner role to change project settings or auto
   rules; admins still can.** Give it under **Admin → Projects**: open the
