@@ -17,7 +17,7 @@ export function registerProjectsPaths(): void {
     responses: {
       200: {
         description:
-          "Projects the caller has access to (admin: all; editor: member-of; guest: empty)",
+          "Projects the caller has access to, by name, with their role on each (admin: all; everyone else: those they have a grant on, direct or through a group)",
         content: { "application/json": { schema: projectListResponse } },
       },
       401: {

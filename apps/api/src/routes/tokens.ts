@@ -2,7 +2,7 @@ import {
   and,
   desc,
   eq,
-  projectMembers,
+  listProjectGrants,
   projects,
   sql,
   tokens,
@@ -10,7 +10,9 @@ import {
 } from "@furan/db";
 import {
   boundedArray,
+  can,
   DEFAULT_TOKEN_LIFETIME_DAYS,
+  effectiveProjectRole,
   mintableTokenScopeSchema,
   TOKEN_LIFETIME_DAYS,
   tokenScopeSchema,
@@ -22,7 +24,7 @@ import { z } from "zod";
 import { requireSession } from "../hooks/require-session.js";
 import { emitAudit } from "../lib/emit-audit.js";
 import { sendError } from "../lib/errors.js";
-import { isAtLeastAdmin } from "../lib/roles.js";
+import { bypassesMembership } from "../lib/token-access.js";
 import { generateRawToken } from "../lib/token.js";
 import type { AuthedUser } from "../plugins/auth.js";
 
@@ -42,7 +44,7 @@ export const createBody = z.object({
     .nullable()
     .optional()
     .describe(
-      "Bind the token to this project. Omitted or null: every project you're a member of.",
+      "Bind the token to this project: `sdk` needs write access there, `read` needs read access. Omitted or null: every project you're a member of.",
     ),
   expiresInDays: z
     .number()
@@ -120,41 +122,44 @@ export function tokenPolicy(cap: number): z.infer<typeof tokenPolicyResponse> {
 }
 
 /** `sdk` covers `read`, so a token stores one scope. */
-function normalizeScopes(requested: MintableTokenScope[] | undefined) {
-  return !requested || requested.includes("sdk") ? ["sdk"] : ["read"];
+function normalizeScope(
+  requested: MintableTokenScope[] | undefined,
+): MintableTokenScope {
+  return !requested || requested.includes("sdk") ? "sdk" : "read";
 }
 
+type BindDenial = "project_not_found" | "insufficient_project_role";
+
 /**
- * True when `auth` may bind a token to `projectId`: the project exists and
- * the caller can use it — a member, or an admin/owner (who manages every
- * project). Guests can't use projects, so they can't bind. Privileged (RLS
- * bypass) because this is an authorization check, like the membership gates.
+ * Why `auth` may not bind a token with `scope` to `projectId`, or null when
+ * they may: a token can't do more on a project than its owner can, so `sdk`
+ * needs write access there and `read` needs read access. A project the caller
+ * has no role on is `project_not_found`, like one that doesn't exist.
+ * Privileged (RLS bypass) because this is an authorization check, like the
+ * project gates.
  */
-async function canBindProject(
+async function bindDenial(
   app: FastifyInstance,
   auth: AuthedUser,
   projectId: string,
-): Promise<boolean> {
-  if (auth.role === "guest") return false;
+  scope: MintableTokenScope,
+): Promise<BindDenial | null> {
   return withPrivilegedScope(app.db, async (db) => {
     const [project] = await db
       .select({ id: projects.id })
       .from(projects)
       .where(eq(projects.id, projectId))
       .limit(1);
-    if (!project) return false;
-    if (isAtLeastAdmin(auth.role)) return true;
-    const [member] = await db
-      .select({ id: projectMembers.id })
-      .from(projectMembers)
-      .where(
-        and(
-          eq(projectMembers.userId, auth.id),
-          eq(projectMembers.projectId, projectId),
-        ),
-      )
-      .limit(1);
-    return member !== undefined;
+    if (!project) return "project_not_found";
+    const grants = await listProjectGrants(db, auth.id);
+    const role = effectiveProjectRole({
+      globalRole: auth.role,
+      grant: grants.find((g) => g.projectId === projectId)?.role ?? null,
+      bypassesMembership: bypassesMembership(auth, projectId),
+    });
+    if (role === null) return "project_not_found";
+    const needed = scope === "sdk" ? "project:write" : "project:read";
+    return can(role, needed) ? null : "insufficient_project_role";
   });
 }
 
@@ -225,7 +230,8 @@ export async function registerTokensRoutes(
         return sendError(reply, 400, "invalid_body");
       }
       const { label, projectId = null, expiresInDays } = parsed.data;
-      const scopes = normalizeScopes(parsed.data.scopes);
+      const scope = normalizeScope(parsed.data.scopes);
+      const scopes = [scope];
 
       let days: number | null;
       if (expiresInDays === undefined) {
@@ -252,11 +258,17 @@ export async function registerTokensRoutes(
         days = expiresInDays;
       }
 
-      if (
-        projectId !== null &&
-        !(await canBindProject(app, req.auth, projectId))
-      ) {
-        return sendError(reply, 404, "project_not_found");
+      if (projectId !== null) {
+        const denial = await bindDenial(app, req.auth, projectId, scope);
+        if (denial === "insufficient_project_role") {
+          return sendError(
+            reply,
+            403,
+            denial,
+            "You can only view this project, so a token for it must have the `read` scope",
+          );
+        }
+        if (denial) return sendError(reply, 404, denial);
       }
 
       const { raw, hash } = generateRawToken();

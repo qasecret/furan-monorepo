@@ -1,4 +1,16 @@
-import { asc, eq, inArray, projectMembers, projects } from "@furan/db";
+import {
+  asc,
+  eq,
+  inArray,
+  listProjectGrants,
+  projectMembers,
+  projects,
+} from "@furan/db";
+import {
+  effectiveProjectRole,
+  projectRoleSchema,
+  type ProjectRole,
+} from "@furan/shared-types";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -42,9 +54,20 @@ export const projectResponse = z.object({
   diffThreshold: z.number().nullable(),
   createdAt: z.date(),
   updatedAt: z.date(),
+  viewerRole: projectRoleSchema.describe(
+    "The caller's role on this project: `read` (view), `write` (review and upload) or `owner` (configure). An admin's is `owner`, a guest's at most `read`.",
+  ),
 });
 
 export const projectListResponse = z.array(projectResponse);
+
+/** A project row as the REST routes return it (`projectResponse`). */
+function toProjectResponse(
+  row: typeof projects.$inferSelect,
+  viewerRole: ProjectRole,
+) {
+  return { ...toPublicProject(row), viewerRole };
+}
 
 export async function registerProjectsRoutes(
   app: FastifyInstance,
@@ -56,12 +79,11 @@ export async function registerProjectsRoutes(
       if (!req.auth) {
         return sendError(reply, 401, "unauthenticated");
       }
-      if (req.auth.role === "guest") return [];
       const auth = req.auth;
       // Listing EVERY project is an admin surface → session-only (ADR-064):
       // an admin's `legacy` API token gets session_required rather than a
       // silently narrower list. A scoped token lists the projects it works on:
-      // its bound project, or its owner's member projects (step B).
+      // its bound project, or those its owner has a grant on (step B).
       const scoped = isScopedToken(auth);
       const listAll = hasAdminSurface(auth);
       if (!listAll && !scoped && isAtLeastAdmin(auth.role)) {
@@ -73,27 +95,37 @@ export async function registerProjectsRoutes(
             .select()
             .from(projects)
             .orderBy(asc(projects.name));
-          return rows.map(toPublicProject);
+          return rows.map((row) => toProjectResponse(row, "owner"));
         }
-        // editor, or a scoped token — only member-of projects
-        const memberRows = await db
-          .select({ projectId: projectMembers.projectId })
-          .from(projectMembers)
-          .where(eq(projectMembers.userId, auth.id));
-        let ids = memberRows.map((r) => r.projectId);
-        if (scoped && auth.projectId !== null) {
-          const bound = auth.projectId;
-          ids = bypassesMembership(auth, bound)
-            ? [bound]
-            : ids.filter((id) => id === bound);
+        // Editor, guest, or a scoped token: the projects they have a role on.
+        // A bound token is asked about its one project, grant or not, since an
+        // admin's works there without one.
+        const grants = new Map(
+          (await listProjectGrants(db, auth.id)).map((g) => [
+            g.projectId,
+            g.role,
+          ]),
+        );
+        const candidates =
+          scoped && auth.projectId !== null
+            ? [auth.projectId]
+            : [...grants.keys()];
+        const roles = new Map<string, ProjectRole>();
+        for (const id of candidates) {
+          const role = effectiveProjectRole({
+            globalRole: auth.role,
+            grant: grants.get(id) ?? null,
+            bypassesMembership: bypassesMembership(auth, id),
+          });
+          if (role !== null) roles.set(id, role);
         }
-        if (ids.length === 0) return [];
+        if (roles.size === 0) return [];
         const rows = await db
           .select()
           .from(projects)
-          .where(inArray(projects.id, ids))
+          .where(inArray(projects.id, [...roles.keys()]))
           .orderBy(asc(projects.name));
-        return rows.map(toPublicProject);
+        return rows.map((row) => toProjectResponse(row, roles.get(row.id)!));
       });
     },
   );
@@ -137,7 +169,7 @@ export async function registerProjectsRoutes(
         // Set status + RETURN the row so Fastify sends it AFTER the scope
         // commits (a client that reads the project right after must see it).
         reply.code(201);
-        return toPublicProject(created);
+        return toProjectResponse(created, "owner");
       });
     },
   );
@@ -168,7 +200,8 @@ export async function registerProjectsRoutes(
           if (!rows[0]) {
             return sendError(reply, 404, "not_found");
           }
-          return toPublicProject(rows[0]);
+          // Set by requireProjectMember on every caller it lets through.
+          return toProjectResponse(rows[0], req.projectRole!);
         },
         parsed.data.id,
       );
@@ -182,7 +215,8 @@ export async function registerProjectsRoutes(
    * surfaces stay in lock-step.
    *
    * Body: { fromBranch, toBranch }
-   * Auth: project_members write action (admin bypasses).
+   * Auth: write access to the project, direct or through a group (admins
+   * need no grant).
    *
    * Why POST, not GET (legacy used GET): this is a mutation — creates a
    * synthetic build + a fan-out of test_runs + enqueues N diff jobs.

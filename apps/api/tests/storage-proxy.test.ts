@@ -2,7 +2,9 @@ import { randomBytes, randomUUID } from "node:crypto";
 
 import {
   builds,
+  checkpointDecisions,
   eq,
+  groups,
   projectMembers,
   projects,
   screenshots,
@@ -19,7 +21,13 @@ import type { MemberProjectsCache } from "../src/lib/member-projects-cache.js";
 import { hashPassword } from "../src/lib/password.js";
 import { keyOwnershipQuery } from "../src/routes/storage-proxy.js";
 
-import { createTestApp } from "./helpers.js";
+import { createTestApp, grantThroughGroup } from "./helpers.js";
+import {
+  addReviewRun,
+  cleanupReviewSeeds,
+  cp,
+  seedReviewRun,
+} from "./review-fixtures.js";
 
 /** In-memory {@link MemberProjectsCache} for exercising the hot-path cache. */
 function fakeCache(): MemberProjectsCache {
@@ -513,10 +521,9 @@ d("GET /api/v1/storage/:key", () => {
   // ── Ownership: every key source, both ways ──────────────────────────────
   // The proxy attributes a key to a project through exactly these six columns
   // (and only these). Each one is checked the same way: the owning project's
-  // member and an admin are served, anyone else (a guest member of that
-  // project too) is refused with the one `not_found` body that an unknown key
-  // also gets, so a refusal never says whether the key exists in another
-  // tenant.
+  // members (a guest too) and an admin are served, anyone else is refused with
+  // the one `not_found` body that an unknown key also gets, so a refusal never
+  // says whether the key exists in another tenant.
   const KEY_SOURCES: Array<{
     column: string;
     makeKey: () => string;
@@ -584,7 +591,7 @@ d("GET /api/v1/storage/:key", () => {
         const { outsider, ownKey } = await seedOutsiderWithOwnProject(h);
         // And someone who belongs to no project at all.
         const nobody = await seedUser(h, "editor");
-        // A guest who belongs to A: guests read no project's data.
+        // A guest who belongs to A views it like any member.
         const guestMember = await seedUser(h, "guest");
         await h.db
           .insert(projectMembers)
@@ -596,6 +603,10 @@ d("GET /api/v1/storage/:key", () => {
         expect(asMember.statusCode).toBe(200);
         expect(Buffer.from(asMember.rawPayload).equals(TINY_PNG)).toBe(true);
 
+        const asGuest = await get(guestMember, key);
+        expect(asGuest.statusCode).toBe(200);
+        expect(Buffer.from(asGuest.rawPayload).equals(TINY_PNG)).toBe(true);
+
         const asAdmin = await get(admin, key);
         expect(asAdmin.statusCode).toBe(200);
         expect(Buffer.from(asAdmin.rawPayload).equals(TINY_PNG)).toBe(true);
@@ -606,8 +617,8 @@ d("GET /api/v1/storage/:key", () => {
         const refusals = [
           await get(outsider, key),
           await get(nobody, key),
-          await get(guestMember, key),
           await get(member, unknownKey),
+          await get(guestMember, unknownKey),
         ];
         for (const res of refusals) {
           expect(res.statusCode).toBe(404);
@@ -653,90 +664,128 @@ d("GET /api/v1/storage/:key", () => {
     },
   );
 
-  test("roles: an owner is served any stored key; a guest is refused, even in a project they belong to", async () => {
-    const cache = fakeCache();
-    const h = await createTestApp({ memberProjectsCache: cache });
+  test("an owner is served any stored key, one no row references included", async () => {
+    const h = await createTestApp();
     try {
       const storage = createStorage();
       const key = unrelatedKey();
       await storage.put(key, TINY_PNG, "image/png");
-      const { project: a } = await seedProjectWithStep(h, { imageKey: key });
-      const owner = await seedUser(h, "owner");
-      const guestMember = await seedUser(h, "guest");
-      await h.db
-        .insert(projectMembers)
-        .values({ userId: guestMember.id, projectId: a.id });
-      const guestOutsider = await seedUser(h, "guest");
-
-      const get = (user: SeededUser, k: string) => getAs(h, user, k);
-
-      expect((await get(owner, key)).statusCode).toBe(200);
-      // A key no row references is still served to an owner: the bypass is by
-      // role alone, as an admin's is.
+      await seedProjectWithStep(h, { imageKey: key });
       const loose = unrelatedKey();
       await storage.put(loose, TINY_PNG, "image/png");
-      expect((await get(owner, loose)).statusCode).toBe(200);
+      const owner = await seedUser(h, "owner");
 
-      // A guest reads no project's data, as at every project gate. Their own
-      // project's key, a stored key no row holds, a key with no bytes at all
-      // and another guest's request for that same key all get the one
-      // `not_found` body, so a guest learns nothing about which keys exist.
-      const refusals = [
-        await get(guestMember, key),
-        await get(guestMember, loose),
-        await get(guestMember, unrelatedKey()),
-        await get(guestOutsider, key),
-      ];
-      for (const res of refusals) {
-        expect(res.statusCode).toBe(404);
-        expect(res.json()).toEqual(NOT_FOUND);
-      }
-      // Refused on the role, before any lookup: neither guest's member
-      // projects were read (a read fills the cache).
-      expect(await cache.get(guestMember.id)).toBeNull();
-      expect(await cache.get(guestOutsider.id)).toBeNull();
+      // The bypass is by role alone, as an admin's is.
+      expect((await getAs(h, owner, key)).statusCode).toBe(200);
+      expect((await getAs(h, owner, loose)).statusCode).toBe(200);
     } finally {
       await h.close();
     }
   });
 
-  test("a member demoted to guest is refused on the next fetch, and served again once promoted", async () => {
-    // The role is the user's live one, not the token's claim, and it is
-    // checked before the cached member-project set, which names the project
-    // throughout.
-    const cache = fakeCache();
-    const h = await createTestApp({ memberProjectsCache: cache });
+  test("a guest with a grant is served that project's images and gets the one 404 body for any other key", async () => {
+    const h = await createTestApp();
+    let groupId: string | null = null;
     try {
+      const storage = createStorage();
       const key = unrelatedKey();
-      await createStorage().put(key, TINY_PNG, "image/png");
+      await storage.put(key, TINY_PNG, "image/png");
       const { project: a } = await seedProjectWithStep(h, { imageKey: key });
-      const member = await seedUser(h, "editor");
+      const direct = await seedUser(h, "guest");
       await h.db
         .insert(projectMembers)
-        .values({ userId: member.id, projectId: a.id });
+        .values({ userId: direct.id, projectId: a.id, role: "read" });
+      const viaGroup = await seedUser(h, "guest");
+      groupId = await grantThroughGroup(h.db, {
+        userId: viaGroup.id,
+        projectId: a.id,
+        role: "read",
+      });
+      const ungranted = await seedUser(h, "guest");
+
+      for (const guest of [direct, viaGroup]) {
+        const res = await getAs(h, guest, key);
+        expect(res.statusCode).toBe(200);
+        expect(Buffer.from(res.rawPayload).equals(TINY_PNG)).toBe(true);
+      }
+
+      // Another project's key, a stored key no row holds, a key with no bytes
+      // and an ungranted guest's request for A's key all get the same body, so
+      // a guest learns nothing about which keys exist.
+      const { ownKey: otherProjectsKey } = await seedOutsiderWithOwnProject(h);
+      const loose = unrelatedKey();
+      await storage.put(loose, TINY_PNG, "image/png");
+      const refusals = [
+        await getAs(h, direct, otherProjectsKey),
+        await getAs(h, viaGroup, otherProjectsKey),
+        await getAs(h, direct, loose),
+        await getAs(h, direct, unrelatedKey()),
+        await getAs(h, ungranted, key),
+      ];
+      for (const res of refusals) {
+        expect(res.statusCode).toBe(404);
+        expect(res.json()).toEqual(NOT_FOUND);
+      }
+    } finally {
+      if (groupId) await h.db.delete(groups).where(eq(groups.id, groupId));
+      await h.close();
+    }
+  });
+
+  test("a member demoted to guest keeps images and loses approve on the next request", async () => {
+    // The role is the user's live one, not the token's claim.
+    const h = await createTestApp({ memberProjectsCache: fakeCache() });
+    const seed = await seedReviewRun(h, {
+      checkpoints: [cp("home", "unresolved")],
+    });
+    try {
+      const second = await addReviewRun(h, seed, {
+        checkpoints: [cp("home", "unresolved")],
+      });
+      const key = unrelatedKey();
+      await createStorage().put(key, TINY_PNG, "image/png");
+      await h.db
+        .update(screenshots)
+        .set({ imageKey: key })
+        .where(eq(screenshots.id, seed.shots.home!.id));
       // One token throughout, issued while the member was an editor.
-      const token = h.app.jwt.sign({ sub: member.id, role: "editor" });
-      const get = () =>
+      const headers = { authorization: `Bearer ${seed.editor.jwt}` };
+      const image = () =>
         h.app.inject({
           method: "GET",
           url: `/api/v1/storage/${key}`,
-          headers: { authorization: `Bearer ${token}` },
+          headers,
         });
-      const setRole = (role: "editor" | "guest") =>
-        h.db.update(users).set({ role }).where(eq(users.id, member.id));
+      const approve = (runId: string) =>
+        h.app.inject({
+          method: "POST",
+          url: `/runs/${runId}/approve`,
+          headers,
+        });
+      const decisionsOn = (runId: string) =>
+        h.db
+          .select({ id: checkpointDecisions.id })
+          .from(checkpointDecisions)
+          .where(eq(checkpointDecisions.runId, runId));
 
-      expect((await get()).statusCode).toBe(200);
-      expect(await cache.get(member.id)).toEqual([a.id]);
+      expect((await image()).statusCode).toBe(200);
+      expect((await approve(seed.runId)).statusCode).toBe(200);
+      expect(await decisionsOn(seed.runId)).toHaveLength(1);
 
-      await setRole("guest");
-      const refused = await get();
-      expect(refused.statusCode).toBe(404);
-      expect(refused.json()).toEqual(NOT_FOUND);
-      expect(await cache.get(member.id)).toEqual([a.id]);
+      await h.db
+        .update(users)
+        .set({ role: "guest" })
+        .where(eq(users.id, seed.editor.id));
 
-      await setRole("editor");
-      expect((await get()).statusCode).toBe(200);
+      expect((await image()).statusCode).toBe(200);
+      const refused = await approve(second.runId);
+      expect(refused.statusCode).toBe(403);
+      expect(refused.json()).toMatchObject({
+        code: "insufficient_project_role",
+      });
+      expect(await decisionsOn(second.runId)).toHaveLength(0);
     } finally {
+      await cleanupReviewSeeds(h, [seed]);
       await h.close();
     }
   });

@@ -5,7 +5,7 @@ import {
   desc,
   eq,
   inArray,
-  projectMembers,
+  listProjectGrants,
   projects,
   runReviewerDecisions,
   sql,
@@ -65,11 +65,12 @@ const NOT_REJECTED = sql`NOT EXISTS (SELECT 1 FROM ${runReviewerDecisions} WHERE
 
 /**
  * Return the set of project IDs the caller is allowed to see.
- * Admins see all projects; non-admins see only projects they are a member of.
+ * Admins see all projects; everyone else, a guest included, sees the projects
+ * they have a grant on, direct or through a group (any role may read).
  * The all-projects view is an admin surface, so an admin's API token gets
  * FORBIDDEN `session_required` instead (ADR-064 step A).
  */
-async function listMemberProjectIds(
+async function listVisibleProjectIds(
   db: DB,
   user: AuthedUser,
 ): Promise<string[]> {
@@ -78,20 +79,17 @@ async function listMemberProjectIds(
     const rows = await db.select({ id: projects.id }).from(projects);
     return rows.map((r) => r.id);
   }
-  const rows = await db
-    .select({ id: projectMembers.projectId })
-    .from(projectMembers)
-    .where(eq(projectMembers.userId, user.id));
-  return rows.map((r) => r.id);
+  const grants = await listProjectGrants(db, user.id);
+  return grants.map((g) => g.projectId);
 }
 
 export const inboxRouter = t.router({
   /**
    * Cross-project "inbox" list: returns test runs in UNRESOLVED or FAILED
    * state (configurable via `status` input) across all projects the caller
-   * is a member of, ordered newest-first.
+   * can read, ordered newest-first.
    *
-   * Admins bypass member-gating and see all projects.
+   * Admins need no grant and see all projects.
    *
    * Spec: furan-design/specs/inbox-phase1-backend
    */
@@ -101,13 +99,13 @@ export const inboxRouter = t.router({
     .output(inboxListOutput)
     .query(async ({ input, ctx }) => {
       // 1. Resolve which project IDs this user may see.
-      const memberProjectIds = await listMemberProjectIds(ctx.db, ctx.user);
+      const visibleProjectIds = await listVisibleProjectIds(ctx.db, ctx.user);
 
       // 2. Intersect with any caller-supplied project filter.
       const filterProjects =
         input.projectIds && input.projectIds.length > 0
-          ? input.projectIds.filter((id) => memberProjectIds.includes(id))
-          : memberProjectIds;
+          ? input.projectIds.filter((id) => visibleProjectIds.includes(id))
+          : visibleProjectIds;
 
       if (filterProjects.length === 0) {
         return { items: [], nextCursor: null };
@@ -353,7 +351,7 @@ export const inboxRouter = t.router({
 
   /**
    * Returns the total count of UNRESOLVED + FAILED test runs across all
-   * projects the caller is a member of (admins see all projects).
+   * projects the caller can read (admins see all projects).
    *
    * Used by the sidebar badge to show the number of open items.
    */
@@ -362,11 +360,11 @@ export const inboxRouter = t.router({
     .use(authed)
     .output(z.object({ total: z.number().int() }))
     .query(async ({ input, ctx }) => {
-      const memberProjectIds = await listMemberProjectIds(ctx.db, ctx.user);
+      const visibleProjectIds = await listVisibleProjectIds(ctx.db, ctx.user);
       const filterProjects =
         input.projectIds && input.projectIds.length > 0
-          ? input.projectIds.filter((id) => memberProjectIds.includes(id))
-          : memberProjectIds;
+          ? input.projectIds.filter((id) => visibleProjectIds.includes(id))
+          : visibleProjectIds;
       if (filterProjects.length === 0) return { total: 0 };
 
       const interval = WINDOW_INTERVAL[input.window];

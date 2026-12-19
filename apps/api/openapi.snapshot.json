@@ -266,7 +266,7 @@
                     "type": "string"
                   },
                   "projectId": {
-                    "description": "Bind the token to this project. Omitted or null: every project you're a member of.",
+                    "description": "Bind the token to this project: `sdk` needs write access there, `read` needs read access. Omitted or null: every project you're a member of.",
                     "format": "uuid",
                     "type": [
                       "string",
@@ -385,7 +385,7 @@
                 }
               }
             },
-            "description": "Called with an API token (`session_required`)"
+            "description": "Called with an API token (`session_required`), or an `sdk` token for a project the caller can only read (`insufficient_project_role`)"
           },
           "404": {
             "content": {
@@ -847,6 +847,15 @@
                       "updatedAt": {
                         "format": "date-time",
                         "type": "string"
+                      },
+                      "viewerRole": {
+                        "description": "The caller's role on this project: `read` (view), `write` (review and upload) or `owner` (configure). An admin's is `owner`, a guest's at most `read`.",
+                        "enum": [
+                          "read",
+                          "write",
+                          "owner"
+                        ],
+                        "type": "string"
                       }
                     },
                     "required": [
@@ -862,7 +871,8 @@
                       "retentionDays",
                       "diffThreshold",
                       "createdAt",
-                      "updatedAt"
+                      "updatedAt",
+                      "viewerRole"
                     ],
                     "type": "object"
                   },
@@ -870,7 +880,7 @@
                 }
               }
             },
-            "description": "Projects the caller has access to (admin: all; editor: member-of; guest: empty)"
+            "description": "Projects the caller has access to, by name, with their role on each (admin: all; everyone else: those they have a grant on, direct or through a group)"
           },
           "401": {
             "content": {
@@ -992,6 +1002,15 @@
                     "updatedAt": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "viewerRole": {
+                      "description": "The caller's role on this project: `read` (view), `write` (review and upload) or `owner` (configure). An admin's is `owner`, a guest's at most `read`.",
+                      "enum": [
+                        "read",
+                        "write",
+                        "owner"
+                      ],
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -1007,7 +1026,8 @@
                     "retentionDays",
                     "diffThreshold",
                     "createdAt",
-                    "updatedAt"
+                    "updatedAt",
+                    "viewerRole"
                   ],
                   "type": "object"
                 }
@@ -1154,6 +1174,15 @@
                     "updatedAt": {
                       "format": "date-time",
                       "type": "string"
+                    },
+                    "viewerRole": {
+                      "description": "The caller's role on this project: `read` (view), `write` (review and upload) or `owner` (configure). An admin's is `owner`, a guest's at most `read`.",
+                      "enum": [
+                        "read",
+                        "write",
+                        "owner"
+                      ],
+                      "type": "string"
                     }
                   },
                   "required": [
@@ -1169,7 +1198,8 @@
                     "retentionDays",
                     "diffThreshold",
                     "createdAt",
-                    "updatedAt"
+                    "updatedAt",
+                    "viewerRole"
                   ],
                   "type": "object"
                 }

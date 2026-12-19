@@ -1,10 +1,19 @@
 import { execSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { createDb, type DB, sql } from "@furan/db";
+import {
+  createDb,
+  type DB,
+  groupMembers,
+  groupProjects,
+  groups,
+  sql,
+} from "@furan/db";
 import type { DiffJob } from "@furan/queue";
+import type { ProjectRole } from "@furan/shared-types";
 import {
   bootstrapTelemetry,
   type Registry,
@@ -320,6 +329,27 @@ export async function createTestApp(
       await telemetry.shutdown();
     },
   };
+}
+
+/**
+ * Gives `userId` `role` on `projectId` through a new group of their own, with
+ * no `project_members` row. Returns the group's id: groups outlive their
+ * users and projects, so the caller deletes it.
+ */
+export async function grantThroughGroup(
+  db: DB,
+  grant: { userId: string; projectId: string; role: ProjectRole },
+): Promise<string> {
+  const [group] = await db
+    .insert(groups)
+    .values({ name: `test-group-${randomUUID()}` })
+    .returning({ id: groups.id });
+  const groupId = group!.id;
+  await db.insert(groupMembers).values({ groupId, userId: grant.userId });
+  await db
+    .insert(groupProjects)
+    .values({ groupId, projectId: grant.projectId, role: grant.role });
+  return groupId;
 }
 
 /**

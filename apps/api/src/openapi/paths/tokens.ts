@@ -58,7 +58,8 @@ export function registerTokensPaths(): void {
         content: { "application/json": { schema: errorResponseSchema } },
       },
       403: {
-        description: "Called with an API token (`session_required`)",
+        description:
+          "Called with an API token (`session_required`), or an `sdk` token for a project the caller can only read (`insufficient_project_role`)",
         content: { "application/json": { schema: errorResponseSchema } },
       },
       404: {
