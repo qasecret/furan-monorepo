@@ -99,6 +99,17 @@ describe("envSchema JWT_SECRET", () => {
     }
   });
 
+  // `docker run --env-file` passes the quotes through; a hand edit can leave a
+  // space in front.
+  it.each([
+    `"${exampleSecret}"`,
+    ` ${exampleSecret}`,
+    exampleSecret.toUpperCase(),
+  ])("refuses the same value as %j", (JWT_SECRET) => {
+    const result = envSchema.safeParse({ ...VALID_BASE, JWT_SECRET });
+    expect(result.success).toBe(false);
+  });
+
   it("refuses a secret shorter than 32 chars", () => {
     const result = envSchema.safeParse({
       ...VALID_BASE,

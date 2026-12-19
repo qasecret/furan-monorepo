@@ -41,7 +41,7 @@ Common causes by frequency:
 
 - **`Error: Invalid environment` (Zod validation)** — the api fails closed
   at boot. The only vars without defaults are `DATABASE_URL` and
-  `JWT_SECRET` (≥32 chars). `S3_*` / `REDIS_URL` have dev defaults pointing
+  `JWT_SECRET` (≥32 chars, and not the `.env.example` value). `S3_*` / `REDIS_URL` have dev defaults pointing
   at `localhost:*`, which is wrong inside the compose network — they MUST
   be overridden via compose `environment` (already wired in `compose.yml`).
   Confirm `.env` exists at the repo root and exports `POSTGRES_USER/PASSWORD/DB`,

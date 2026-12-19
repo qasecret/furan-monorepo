@@ -29,7 +29,7 @@ export const envSchema = z.object({
     .string()
     .min(32, "JWT_SECRET must be ≥32 chars (fail-closed)")
     .refine(
-      (v) => !v.startsWith("change-me"),
+      (v) => !/^[\s"']*change-me/i.test(v),
       "JWT_SECRET must be replaced from .env.example placeholder",
     ),
   JWT_EXPIRY: z.string().default("7d"),
