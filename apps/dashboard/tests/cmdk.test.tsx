@@ -1331,6 +1331,7 @@ describe("CommandPalette", () => {
       ["Go to", "Batches", "/inbox"],
       ["Go to", "Analytics", "/analytics"],
       ["Go to", "Settings", "/projects/p1/settings"],
+      ["Go to", "Variations", "/projects/p1/variations"],
       ["Go to", "Members", "/admin/members"],
       ["Go to", "Projects", "/admin/projects"],
       ["Go to", "Installations", "/admin/installations"],
@@ -1365,12 +1366,13 @@ describe("CommandPalette", () => {
     }
     cleanup();
 
-    // An editor: Batches and their project's settings. Without a current
+    // An editor: Batches and their project's pages. Without a current
     // project, Batches alone.
     render(<Shell role="editor" userId="" />);
     expect(labels(await openPalette(), "Go to")).toEqual([
       "Batches",
       "Settings",
+      "Variations",
       "Documentation",
     ]);
     cleanup();
@@ -1382,11 +1384,12 @@ describe("CommandPalette", () => {
     ]);
   });
 
-  test("Settings is listed for a project Owner only", async () => {
+  test("Settings is listed for a project Owner only; Variations for every project role", async () => {
     for (const projectRole of ["read", "write"] as const) {
       render(<Shell role="editor" userId="" projectRole={projectRole} />);
       expect(labels(await openPalette(), "Go to"), projectRole).toEqual([
         "Batches",
+        "Variations",
         "Documentation",
       ]);
       cleanup();
@@ -1396,8 +1399,30 @@ describe("CommandPalette", () => {
     expect(labels(await openPalette(), "Go to")).toEqual([
       "Batches",
       "Settings",
+      "Variations",
       "Documentation",
     ]);
+  });
+
+  test("Variations opens the current project's page, and is not there without one", async () => {
+    render(<Shell role="guest" userId="" projectRole="read" />);
+    const palette = await openPalette();
+    fireEvent.click(
+      within(group(palette, "Go to")).getByRole("option", {
+        name: "Variations",
+      }),
+    );
+    expect(pushMock).toHaveBeenCalledWith("/projects/p1/variations");
+    cleanup();
+
+    for (const role of ["guest", "editor", "admin"] as const) {
+      act(() => usePaletteStore.setState({ open: false }));
+      render(<Shell role={role} userId="" defaultProjectId={null} />);
+      expect(labels(await openPalette(), "Go to"), role).not.toContain(
+        "Variations",
+      );
+      cleanup();
+    }
   });
 
   test("a Settings kept in Recent is dropped once the viewer is no longer its Owner", async () => {

@@ -132,6 +132,15 @@ function settingsOf(projectId: string): Destination {
   };
 }
 
+/** The current project's variations, where baselines are merged. */
+function variationsOf(projectId: string): Destination {
+  return {
+    id: "go.variations",
+    label: "Variations",
+    href: `/projects/${projectId}/variations`,
+  };
+}
+
 /** "Jump to project: ‹name›": the project's batches (ADR-052: admins only). */
 function projectJump({ id, name }: ProjectListItem): Destination {
   return {
@@ -154,16 +163,19 @@ function isCurrentPage(href: string): boolean {
 
 /**
  * Go to: Batches, Analytics (admins), the current project's Settings (its
- * Owners: `settingsProjectId`), then the admin pages (admins).
+ * Owners: `settingsProjectId`) and Variations (any role on it:
+ * `variationsProjectId`), then the admin pages (admins).
  */
 function goToPages(
   admin: boolean,
   settingsProjectId: string | null,
+  variationsProjectId: string | null,
 ): Destination[] {
   return [
     BATCHES,
     ...(admin ? [ANALYTICS] : []),
     ...(settingsProjectId ? [settingsOf(settingsProjectId)] : []),
+    ...(variationsProjectId ? [variationsOf(variationsProjectId)] : []),
     ...(admin ? ADMIN_PAGES : []),
   ];
 }
@@ -372,9 +384,13 @@ function PaletteBody({
   const [stored] = useState(() => readRecent(userId));
   const admin = isAtLeastAdmin(userRole);
 
-  const mayConfigure = can(useProjectRole(), "project:configure");
+  const projectRole = useProjectRole();
 
-  const goTo = goToPages(admin, mayConfigure ? currentProjectId : null);
+  const goTo = goToPages(
+    admin,
+    can(projectRole, "project:configure") ? currentProjectId : null,
+    can(projectRole, "project:read") ? currentProjectId : null,
+  );
   // ADR-052: no project switching for non-admins.
   const jumps = admin ? projects.map(projectJump) : [];
   const account = accountPages(admin);
