@@ -376,6 +376,34 @@ d("tRPC members router", () => {
     expect(await roleOf(s.projectId, s.otherAdminId)).toBe("read");
   });
 
+  test("a project owner cannot add a deactivated account, as if it did not exist", async () => {
+    await h.db
+      .update(users)
+      .set({ isActive: false })
+      .where(eq(users.id, s.editorCandidateId));
+    const err = await failure(
+      makeClient(baseUrl, s.projectOwnerJwt).members.add.mutate({
+        projectId: s.projectId,
+        email: s.editorCandidateEmail,
+      }),
+    );
+    expect(err.data?.code).toBe("NOT_FOUND");
+    expect(err.message).toBe("no_user_with_that_email");
+    expect(await roleOf(s.projectId, s.editorCandidateId)).toBeUndefined();
+  });
+
+  test("an admin can still add a deactivated account", async () => {
+    await h.db
+      .update(users)
+      .set({ isActive: false })
+      .where(eq(users.id, s.editorCandidateId));
+    await makeClient(baseUrl, s.adminJwt).members.add.mutate({
+      projectId: s.projectId,
+      email: s.editorCandidateEmail,
+    });
+    expect(await roleOf(s.projectId, s.editorCandidateId)).toBe("write");
+  });
+
   test("setRole: a user with no direct grant is not_a_member", async () => {
     const client = makeClient(baseUrl, s.adminJwt);
     const err = await failure(

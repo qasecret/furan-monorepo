@@ -23,11 +23,27 @@ export function assertAdminSurface(user: AuthedUser, message?: string): void {
 
 /**
  * Asserts the caller is an authenticated admin on a session. Mirrors the REST
- * hook counterpart so admin-only mutations (e.g. `members.add`/`remove`)
+ * hook counterpart so admin-only mutations (e.g. `members.setUserProjects`)
  * reject non-admin sessions — and every API token — with `FORBIDDEN`.
  */
 export const requireAdmin = t.middleware(({ ctx, next }) => {
   if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
   assertAdminSurface(ctx.user);
+  return next({ ctx: { ...ctx, user: ctx.user } });
+});
+
+/**
+ * Asserts the caller is on a dashboard session, whatever their role: any API
+ * token (`via === "pat"`), of an admin or of anyone else, gets FORBIDDEN
+ * `session_required`. For mutations a project owner may make (so
+ * {@link requireAdmin} is too strict) but that an API token must never make,
+ * such as changing a project's members or groups. Put it after `authed` and
+ * before the project gate.
+ */
+export const requireSession = t.middleware(({ ctx, next }) => {
+  if (!ctx.user) throw new TRPCError({ code: "UNAUTHORIZED" });
+  if (ctx.user.via === "pat") {
+    throw new TRPCError({ code: "FORBIDDEN", message: SESSION_REQUIRED });
+  }
   return next({ ctx: { ...ctx, user: ctx.user } });
 });

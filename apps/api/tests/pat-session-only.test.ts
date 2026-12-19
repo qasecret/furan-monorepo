@@ -308,6 +308,59 @@ d("API tokens are session-subordinate (ADR-064 step A)", () => {
       },
     );
 
+    // Changing a project's members needs a dashboard session: a legacy token
+    // of an admin or of a project owner is refused, and nothing is written.
+    test.each([
+      ["an admin's", "admin"],
+      ["a project owner's", "editor"],
+    ] as const)(
+      "%s legacy token cannot add, re-role or remove project members",
+      async (_label, who) => {
+        const [candidate] = await h.db
+          .insert(users)
+          .values({
+            email: "member-candidate@t.example",
+            hashedPassword: await hashPassword("x"),
+            firstName: "Can",
+            lastName: "Didate",
+            role: "editor",
+            isActive: true,
+          })
+          .returning();
+        const caller = trpc(s[who].pat);
+        const rowsBefore = await h.db.select().from(projectMembers);
+
+        await expect(
+          caller.members.add.mutate({
+            projectId: s.projectId,
+            email: candidate!.email,
+            role: "owner",
+          }),
+        ).rejects.toMatchObject(TRPC_SESSION_REQUIRED);
+        await expect(
+          caller.members.setRole.mutate({
+            projectId: s.projectId,
+            userId: s.editor.id,
+            role: "read",
+          }),
+        ).rejects.toMatchObject(TRPC_SESSION_REQUIRED);
+        await expect(
+          caller.members.remove.mutate({
+            projectId: s.projectId,
+            userId: s.editor.id,
+          }),
+        ).rejects.toMatchObject(TRPC_SESSION_REQUIRED);
+
+        expect(await h.db.select().from(projectMembers)).toEqual(rowsBefore);
+      },
+    );
+
+    test("a project owner's legacy token can still list members", async () => {
+      await expect(
+        trpc(s.editor.pat).members.list.query({ projectId: s.projectId }),
+      ).resolves.toHaveLength(1);
+    });
+
     test("admin session JWT is unchanged", async () => {
       const listUsers = await h.app.inject({
         method: "GET",

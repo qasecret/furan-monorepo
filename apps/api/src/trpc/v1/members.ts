@@ -8,9 +8,9 @@ import {
   assertMayChangeGrantOf,
   storedGrantRole,
 } from "../../lib/member-grants.js";
-import { isOwner } from "../../lib/roles.js";
+import { isAtLeastAdmin, isOwner } from "../../lib/roles.js";
 import type { Context } from "../context.js";
-import { requireAdmin } from "../middlewares/admin.js";
+import { requireAdmin, requireSession } from "../middlewares/admin.js";
 import { authed } from "../middlewares/authed.js";
 import { projectMember } from "../middlewares/project-member.js";
 import { publicProcedure, t } from "../trpc.js";
@@ -67,15 +67,21 @@ export const membersRouter = t.router({
       }),
     )
     .use(authed)
+    .use(requireSession)
     .use(configureGate)
     .mutation(async ({ input, ctx }) => {
       const userRows = await ctx.db
-        .select({ id: users.id, role: users.role })
+        .select({ id: users.id, role: users.role, isActive: users.isActive })
         .from(users)
         .where(eq(users.email, input.email))
         .limit(1);
       const targetUser = userRows[0];
-      if (!targetUser) {
+      // Only an admin may add a deactivated account; for anyone else it does
+      // not exist.
+      if (
+        !targetUser ||
+        (!targetUser.isActive && !isAtLeastAdmin(ctx.user.role))
+      ) {
         throw new TRPCError({
           code: "NOT_FOUND",
           message: "no_user_with_that_email",
@@ -127,6 +133,7 @@ export const membersRouter = t.router({
       }),
     )
     .use(authed)
+    .use(requireSession)
     .use(configureGate)
     .mutation(async ({ input, ctx }) => {
       const target = (
@@ -195,6 +202,7 @@ export const membersRouter = t.router({
       }),
     )
     .use(authed)
+    .use(requireSession)
     .use(configureGate)
     .mutation(async ({ input, ctx }) => {
       const target = (
