@@ -1,4 +1,14 @@
-import { and, desc, eq, ilike, sql, users, type DB } from "@furan/db";
+import {
+  and,
+  desc,
+  eq,
+  ilike,
+  ne,
+  projectMembers,
+  sql,
+  users,
+  type DB,
+} from "@furan/db";
 import { userRoleSchema } from "@furan/shared-types";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -8,6 +18,7 @@ import { emitAudit } from "../lib/emit-audit.js";
 import { sendError } from "../lib/errors.js";
 import { hashPassword } from "../lib/password.js";
 import { isOwner } from "../lib/roles.js";
+import { withRequestScope } from "../lib/with-request-scope.js";
 
 import {
   checkUserUpdateGuards,
@@ -252,11 +263,36 @@ export async function registerUsersAdminRoutes(
           sql`NOT EXISTS (SELECT 1 FROM ${users} AS other WHERE other.role = 'owner' AND other.is_active = true AND other.id <> ${targetId})`,
         );
       }
-      const result = await app.db
-        .update(users)
-        .set({ ...update, updatedAt: new Date() })
-        .where(conds.length === 1 ? conds[0] : and(...conds))
-        .returning(safeUserCols);
+      // One transaction, scoped to the caller (project_members is under RLS):
+      // the role and the project roles change together or not at all.
+      const { result, setToRead } = await withRequestScope(
+        app,
+        req,
+        async (db) => {
+          const result = await db
+            .update(users)
+            .set({ ...update, updatedAt: new Date() })
+            .where(conds.length === 1 ? conds[0] : and(...conds))
+            .returning(safeUserCols);
+          // A guest is view-only, so their project roles become the Read they
+          // get. Left alone, a higher one would return, unseen, when they are
+          // made an editor again.
+          const setToRead =
+            result[0] && update.role === "guest"
+              ? await db
+                  .update(projectMembers)
+                  .set({ role: "read" })
+                  .where(
+                    and(
+                      eq(projectMembers.userId, targetId),
+                      ne(projectMembers.role, "read"),
+                    ),
+                  )
+                  .returning({ projectId: projectMembers.projectId })
+              : [];
+          return { result, setToRead };
+        },
+      );
 
       if (result.length === 0) {
         // The UPDATE matched no row: either the target vanished (concurrent
@@ -287,10 +323,12 @@ export async function registerUsersAdminRoutes(
 
       const updated = result[0]!;
 
-      // Audit + invalidate on a real role/activation change (skip no-ops).
+      // Audit + invalidate on a real change of role, activation or project
+      // roles (skip no-ops).
       if (
         updated.role !== target.role ||
-        updated.isActive !== target.isActive
+        updated.isActive !== target.isActive ||
+        setToRead.length > 0
       ) {
         await emitAudit(
           app.db,
@@ -304,6 +342,9 @@ export async function registerUsersAdminRoutes(
               newRole: updated.role,
               oldIsActive: target.isActive,
               newIsActive: updated.isActive,
+              ...(setToRead.length > 0
+                ? { projectRolesSetToRead: setToRead.map((g) => g.projectId) }
+                : {}),
             },
           },
           req.log,

@@ -1,6 +1,16 @@
-import { users } from "@furan/db";
+import {
+  and,
+  auditLog,
+  eq,
+  projectMembers,
+  projects,
+  sql,
+  users,
+} from "@furan/db";
+import type { ProjectRole, UserRole } from "@furan/shared-types";
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -388,5 +398,191 @@ describe("admin user CRUD", () => {
     });
     expect(res.statusCode).toBe(200);
     expect((res.json() as { role: string }).role).toBe("owner");
+  });
+
+  // A guest's stored project roles must be the Read they get: the role
+  // pickers show Read, and promoting them must not hand an old role back.
+  describe("PATCH /users/:id - project roles of someone made a guest", () => {
+    const made: string[] = [];
+    let first: string;
+    let second: string;
+
+    beforeEach(async () => {
+      const rows = await h.db
+        .insert(projects)
+        .values([{ name: "guest-roles-1" }, { name: "guest-roles-2" }])
+        .returning({ id: projects.id });
+      [first, second] = rows.map((r) => r.id) as [string, string];
+      made.push(first, second);
+      await h.db.delete(auditLog).where(eq(auditLog.action, "user.updated"));
+    });
+    afterEach(async () => {
+      h.app.cache = null;
+      for (const id of made.splice(0)) {
+        await h.db.delete(projects).where(eq(projects.id, id));
+      }
+    });
+
+    const grant = (userId: string, projectId: string, role: ProjectRole) =>
+      h.db.insert(projectMembers).values({ userId, projectId, role });
+    const storedRoles = async (userId: string) => {
+      const rows = await h.db
+        .select({
+          projectId: projectMembers.projectId,
+          role: projectMembers.role,
+        })
+        .from(projectMembers)
+        .where(eq(projectMembers.userId, userId));
+      return Object.fromEntries(rows.map((r) => [r.projectId, r.role]));
+    };
+    const setRole = (id: string, role: UserRole, jwt = adminJwt) =>
+      h.app.inject({
+        method: "PATCH",
+        url: `/users/${id}`,
+        headers: { authorization: `Bearer ${jwt}` },
+        payload: { role },
+      });
+    const audits = async (userId: string) =>
+      (
+        await h.db
+          .select({ metadata: auditLog.metadata })
+          .from(auditLog)
+          .where(
+            and(
+              eq(auditLog.action, "user.updated"),
+              eq(auditLog.targetId, userId),
+            ),
+          )
+          .orderBy(auditLog.createdAt)
+      ).map((r) => r.metadata as Record<string, unknown>);
+
+    test("an editor made a guest, then an editor again, has Read everywhere; nobody else changes", async () => {
+      const editorId = await findUserId("editor");
+      await grant(editorId, first, "owner");
+      await grant(editorId, second, "write");
+      await grant(adminId, first, "owner");
+
+      expect((await setRole(editorId, "guest")).statusCode).toBe(200);
+      expect(await storedRoles(editorId)).toEqual({
+        [first]: "read",
+        [second]: "read",
+      });
+      expect((await setRole(editorId, "editor")).statusCode).toBe(200);
+      expect(await storedRoles(editorId)).toEqual({
+        [first]: "read",
+        [second]: "read",
+      });
+      expect(await storedRoles(adminId)).toEqual({ [first]: "owner" });
+
+      const [demoted, promoted] = await audits(editorId);
+      expect(demoted).toMatchObject({ oldRole: "editor", newRole: "guest" });
+      expect([...(demoted?.projectRolesSetToRead as string[])].sort()).toEqual(
+        [first, second].sort(),
+      );
+      expect(promoted).toEqual({
+        oldRole: "guest",
+        newRole: "editor",
+        oldIsActive: true,
+        newIsActive: true,
+      });
+    });
+
+    test("an admin made a guest ends at Read where they had an Owner grant", async () => {
+      const otherAdminId = await findUserId("editor");
+      await h.db
+        .update(users)
+        .set({ role: "admin" })
+        .where(eq(users.id, otherAdminId));
+      await grant(otherAdminId, first, "owner");
+      expect((await setRole(otherAdminId, "guest")).statusCode).toBe(200);
+      expect(await storedRoles(otherAdminId)).toEqual({ [first]: "read" });
+    });
+
+    test("lowering what a guest still had stored is recorded, though their role stays guest", async () => {
+      const guestId = await findUserId("editor");
+      await h.db
+        .update(users)
+        .set({ role: "guest" })
+        .where(eq(users.id, guestId));
+      await grant(guestId, first, "write");
+      await grant(guestId, second, "read");
+      expect((await setRole(guestId, "guest")).statusCode).toBe(200);
+      expect(await storedRoles(guestId)).toEqual({
+        [first]: "read",
+        [second]: "read",
+      });
+      expect(await audits(guestId)).toEqual([
+        expect.objectContaining({
+          oldRole: "guest",
+          newRole: "guest",
+          projectRolesSetToRead: [first],
+        }),
+      ]);
+      // Nothing left to lower: nothing to record.
+      expect((await setRole(guestId, "guest")).statusCode).toBe(200);
+      expect(await audits(guestId)).toHaveLength(1);
+    });
+
+    test("another change of role leaves the project roles alone", async () => {
+      const editorId = await findUserId("editor");
+      await grant(editorId, first, "owner");
+      expect((await setRole(editorId, "admin")).statusCode).toBe(200);
+      expect((await setRole(editorId, "editor")).statusCode).toBe(200);
+      expect(await storedRoles(editorId)).toEqual({ [first]: "owner" });
+    });
+
+    test("a refused demotion leaves the project roles alone", async () => {
+      // The last admin-capable user: the actor's cached admin role is stale.
+      const actorId = await findUserId("editor");
+      await grant(adminId, first, "owner");
+      h.app.cache = {
+        get: (id) =>
+          Promise.resolve(
+            id === actorId ? { role: "admin", isActive: true } : null,
+          ),
+        set: () => Promise.resolve(),
+        del: () => Promise.resolve(),
+      };
+      const last = await setRole(
+        adminId,
+        "guest",
+        h.app.jwt.sign({ sub: actorId, role: "admin" }),
+      );
+      expect(last.statusCode).toBe(409);
+      expect((last.json() as { code: string }).code).toBe("last_admin");
+      h.app.cache = null;
+
+      const ownerId = await insertOwner("protected-owner@t.example");
+      await grant(ownerId, second, "write");
+      expect((await setRole(ownerId, "guest")).statusCode).toBe(403);
+
+      expect(await storedRoles(adminId)).toEqual({ [first]: "owner" });
+      expect(await storedRoles(ownerId)).toEqual({ [second]: "write" });
+    });
+
+    test("when the project roles can't be changed, the global role isn't either", async () => {
+      const editorId = await findUserId("editor");
+      await grant(editorId, first, "owner");
+      await h.db.execute(sql`
+        CREATE FUNCTION test_refuse_role_change() RETURNS trigger LANGUAGE plpgsql
+        AS $$ BEGIN RAISE EXCEPTION 'refused by the test'; END $$`);
+      await h.db.execute(sql`
+        CREATE TRIGGER test_refuse_role_change BEFORE UPDATE ON project_members
+        FOR EACH ROW EXECUTE FUNCTION test_refuse_role_change()`);
+      try {
+        expect((await setRole(editorId, "guest")).statusCode).toBe(500);
+      } finally {
+        await h.db.execute(
+          sql`DROP FUNCTION test_refuse_role_change() CASCADE`,
+        );
+      }
+      const [user] = await h.db
+        .select({ role: users.role })
+        .from(users)
+        .where(eq(users.id, editorId));
+      expect(user?.role).toBe("editor");
+      expect(await storedRoles(editorId)).toEqual({ [first]: "owner" });
+      expect(await audits(editorId)).toEqual([]);
+    });
   });
 });

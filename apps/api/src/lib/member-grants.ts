@@ -6,7 +6,8 @@ import { isAtLeastAdmin } from "./roles.js";
 /**
  * The role to store for a project grant. A guest is view-only whatever was
  * asked for, so their grant is always `read`. Every path that writes a
- * `project_members.role` goes through this.
+ * `project_members.role` on request goes through this; PATCH /users/:id sets
+ * the grants of someone made a guest to `read` itself.
  */
 export function storedGrantRole(
   targetGlobalRole: UserRole,
