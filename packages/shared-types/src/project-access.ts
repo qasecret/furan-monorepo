@@ -32,12 +32,16 @@ const PERMISSIONS: Record<ProjectRole, readonly ProjectPermission[]> = {
   owner: ["project:read", "project:write", "project:configure"],
 };
 
-/** True when a member holding `role` may exercise `permission`. No role means no access. */
+/**
+ * True when a member holding `role` may exercise `permission`. It fails
+ * closed: no role (null or undefined), or one this version does not know (an
+ * API answer is not checked against the type), means no permission.
+ */
 export function can(
-  role: ProjectRole | null,
+  role: ProjectRole | null | undefined,
   permission: ProjectPermission,
 ): boolean {
-  if (role === null) return false;
+  if (!role || !Object.hasOwn(PERMISSIONS, role)) return false;
   return PERMISSIONS[role].includes(permission);
 }
 

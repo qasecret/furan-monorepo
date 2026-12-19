@@ -31,6 +31,23 @@ describe("project permissions", () => {
     expect(can(null, p)).toBe(false);
   });
 
+  test.each([
+    ["undefined", undefined],
+    ["a role this version does not know", "maintainer"],
+    ["an empty string", ""],
+    ["a name every object has", "constructor"],
+    ["a method every object has", "toString"],
+    ["the prototype key", "__proto__"],
+  ])("%s is no permission, not an error", (_name, role) => {
+    for (const p of [
+      "project:read",
+      "project:write",
+      "project:configure",
+    ] as const) {
+      expect(can(role as ProjectRole | undefined, p)).toBe(false);
+    }
+  });
+
   test("projectRoleSchema accepts exactly the tiers, lowest to highest", () => {
     expect(projectRoleSchema.options).toEqual(["read", "write", "owner"]);
     expect(projectRoleSchema.safeParse("admin").success).toBe(false);

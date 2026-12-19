@@ -33,7 +33,7 @@ import ProjectSettingsPage from "@/app/(protected)/projects/[projectId]/settings
 
 const REFUSAL = "Only a project Owner can change these settings.";
 
-function viewer(role: string, viewerRole: string) {
+function viewer(role: string, viewerRole: string | undefined) {
   apiGet.mockResolvedValue({ status: 200, data: { id: "u1", role } });
   getProject.mockResolvedValue({
     status: 200,
@@ -65,6 +65,16 @@ describe("project settings page", () => {
     expect(screen.getByText(REFUSAL)).toBeDefined();
     expect(screen.queryByTestId("settings-form")).toBeNull();
   });
+
+  test.each([["editor"], ["admin"]])(
+    "a %s gets the 403 card when the API's answer has no viewerRole",
+    async (role) => {
+      viewer(role, undefined);
+      await renderPage();
+      expect(screen.getByText(REFUSAL)).toBeDefined();
+      expect(screen.queryByTestId("settings-form")).toBeNull();
+    },
+  );
 
   test.each([["editor"], ["admin"], ["owner"]])(
     "a %s who is project Owner gets the form, with both roles",

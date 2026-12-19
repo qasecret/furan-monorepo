@@ -19,7 +19,9 @@ const toastMock = vi.hoisted(() => ({
 vi.mock("sonner", () => ({ toast: toastMock }));
 // The route (a server component) reads the project, with the viewer's role
 // on it.
-const access = vi.hoisted(() => ({ viewerRole: "write" as string }));
+const access = vi.hoisted(() => ({
+  viewerRole: "write" as string | undefined,
+}));
 vi.mock("@/lib/get-project", () => ({
   getProject: vi.fn(async () => ({
     status: 200,
@@ -2613,6 +2615,34 @@ describe("the batch route", () => {
     } finally {
       access.viewerRole = "write";
     }
+  });
+
+  test("the page is view-only when the API's answer has no viewerRole", async () => {
+    withBuild();
+    listMock.mockReturnValue({
+      data: { items: [], nextCursor: null },
+      isLoading: false,
+      isError: false,
+      refetch: vi.fn(),
+    });
+    access.viewerRole = undefined;
+    try {
+      render(
+        await BuildDetailPage({
+          params: Promise.resolve({ projectId: "p1", buildId: "b1" }),
+          searchParams: Promise.resolve({}),
+        }),
+      );
+    } finally {
+      access.viewerRole = "write";
+    }
+    expect(
+      await screen.findByText("You have view-only access to this project."),
+    ).toBeDefined();
+    expect(screen.queryByRole("button", { name: /Approve/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Start reviewing/ }),
+    ).toBeNull();
   });
 
   test("a clean URL is Needs review with no facets", async () => {
