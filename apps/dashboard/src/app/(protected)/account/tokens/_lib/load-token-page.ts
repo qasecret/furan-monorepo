@@ -27,7 +27,11 @@ export async function loadTokenPage(): Promise<{
   return {
     tokens: Array.isArray(tokens.data) ? tokens.data : [],
     projects: Array.isArray(projects.data)
-      ? projects.data.map(({ id, name }) => ({ id, name }))
+      ? projects.data.map(({ id, name, viewerRole }) => ({
+          id,
+          name,
+          viewerRole,
+        }))
       : [],
     policy: policy.data ?? FALLBACK_TOKEN_POLICY,
   };

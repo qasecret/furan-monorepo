@@ -15,11 +15,15 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
+
+const apiGet = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/api-client", () => ({ apiGet }));
 
 const routerRefresh = vi.fn();
 vi.mock("next/navigation", () => ({
@@ -40,9 +44,11 @@ import {
   expiry,
   lifetimeLabel,
   scopeLabel,
+  type ProjectOption,
   type TokenRow,
 } from "../src/app/(protected)/account/tokens/_components/token-grant";
 import { TokensTable } from "../src/app/(protected)/account/tokens/_components/tokens-table";
+import { loadTokenPage } from "../src/app/(protected)/account/tokens/_lib/load-token-page";
 import { ApiKeysPanel } from "../src/app/(protected)/admin/(area)/api-keys/_components/api-keys-panel";
 
 type FetchCall = { url: string; init?: RequestInit };
@@ -517,8 +523,8 @@ describe("token grant", () => {
     render(
       <CreateTokenDialog
         projects={[
-          { id: "p-1", name: "storefront" },
-          { id: "p-2", name: "checkout" },
+          { id: "p-1", name: "storefront", viewerRole: "write" },
+          { id: "p-2", name: "checkout", viewerRole: "write" },
         ]}
         policy={{
           lifetimeDays: [7, 30],
@@ -576,5 +582,134 @@ describe("token grant", () => {
         "Tokens may last at most 30 days",
       );
     });
+  });
+});
+
+// An `sdk` token needs Write on its project: the API answers 403 to one
+// asked for with Read, so the dialog must not start there.
+describe("CreateTokenDialog access by project role", () => {
+  const PROJECTS: ProjectOption[] = [
+    { id: "p-r", name: "viewed", viewerRole: "read" },
+    { id: "p-w", name: "reviewed", viewerRole: "write" },
+  ];
+  const READ_NOTE = /You can only view viewed, so a token for it can only read/;
+
+  async function open(projects: ProjectOption[]) {
+    const { calls } = setupFetch();
+    const user = userEvent.setup();
+    render(<CreateTokenDialog projects={projects} />);
+    await user.click(screen.getByTestId("create-token-button"));
+    await screen.findByTestId("scope-trigger");
+    const pick = async (trigger: string, option: RegExp) => {
+      await user.click(screen.getByTestId(trigger));
+      await user.click(await screen.findByRole("option", { name: option }));
+    };
+    return {
+      user,
+      scope: () => screen.getByTestId("scope-trigger").textContent,
+      pickProject: (name: RegExp) => pick("project-trigger", name),
+      pickScope: (name: RegExp) => pick("scope-trigger", name),
+      submit: async () => {
+        await user.type(screen.getByTestId("label-input"), "CI");
+        await user.click(screen.getByTestId("submit-create-token"));
+        await waitFor(() => expect(calls).toHaveLength(1));
+        return JSON.parse(String(calls[0]!.init?.body)) as {
+          scopes: string[];
+          projectId: string | null;
+        };
+      },
+    };
+  }
+
+  test("a Read project starts read-only, says why, and is accepted as it is", async () => {
+    const d = await open(PROJECTS);
+    expect(d.scope()).toMatch(/^Read-only/);
+    expect(screen.getByText(READ_NOTE)).toBeDefined();
+    // The refused choice is there, switched off.
+    await d.user.click(screen.getByTestId("scope-trigger"));
+    const sdk = await screen.findByRole("option", { name: /^SDK/ });
+    expect(sdk.getAttribute("aria-disabled")).toBe("true");
+    await d.user.keyboard("{Escape}");
+    expect(await d.submit()).toMatchObject({
+      scopes: ["read"],
+      projectId: "p-r",
+    });
+  });
+
+  test("the access follows the project until it is picked", async () => {
+    const d = await open(PROJECTS);
+    await d.pickProject(/^reviewed/);
+    expect(d.scope()).toMatch(/^SDK/);
+    expect(screen.queryByText(READ_NOTE)).toBeNull();
+    await d.pickProject(/^viewed/);
+    expect(d.scope()).toMatch(/^Read-only/);
+
+    // Picked: another project no longer changes it.
+    await d.pickProject(/^reviewed/);
+    await d.pickScope(/^Read-only/);
+    await d.pickProject(/^All my projects/);
+    expect(d.scope()).toMatch(/^Read-only/);
+    await d.pickProject(/^reviewed/);
+    expect(await d.submit()).toMatchObject({
+      scopes: ["read"],
+      projectId: "p-w",
+    });
+  });
+
+  test("a picked SDK token is never sent for a project the API would refuse it on", async () => {
+    const d = await open(PROJECTS);
+    await d.pickProject(/^reviewed/);
+    await d.pickScope(/^SDK/);
+    await d.pickProject(/^viewed/);
+    expect(d.scope()).toMatch(/^Read-only/);
+    expect(screen.getByText(READ_NOTE)).toBeDefined();
+    expect(await d.submit()).toMatchObject({
+      scopes: ["read"],
+      projectId: "p-r",
+    });
+  });
+
+  test("a new dialog starts over: the last pick is forgotten", async () => {
+    const d = await open([PROJECTS[1]!, PROJECTS[0]!]);
+    await d.pickScope(/^Read-only/);
+    await d.user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByTestId("scope-trigger")).toBeNull(),
+    );
+    await d.user.click(screen.getByTestId("create-token-button"));
+    await screen.findByTestId("scope-trigger");
+    expect(d.scope()).toMatch(/^SDK/);
+  });
+
+  test.each([
+    ["Read on every project", ["read", "read"], /^Read-only/],
+    ["Write on one of them", ["read", "write"], /^SDK/],
+  ] as const)(
+    "All my projects, with %s",
+    async (_what, [first, second], expected) => {
+      const d = await open([
+        { id: "p-1", name: "one", viewerRole: first },
+        { id: "p-2", name: "two", viewerRole: second },
+      ]);
+      await d.pickProject(/^All my projects/);
+      expect(d.scope()).toMatch(expected);
+    },
+  );
+
+  test("the page hands each project's role to the dialog", async () => {
+    apiGet.mockImplementation((path: string) =>
+      Promise.resolve({
+        status: 200,
+        data:
+          path === "/projects"
+            ? [{ id: "p-r", name: "viewed", viewerRole: "read", extra: 1 }]
+            : path === "/account/tokens"
+              ? []
+              : null,
+      }),
+    );
+    expect((await loadTokenPage()).projects).toEqual([
+      { id: "p-r", name: "viewed", viewerRole: "read" },
+    ]);
   });
 });
